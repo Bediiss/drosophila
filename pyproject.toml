@@ -27,6 +27,7 @@ reference = [
     # also applies to the main environment.
     "brian2>=2.9,<2.10",
     "numpy<2.4",
+    "joblib",  # Shiu's model.py runs trials in parallel with joblib
 ]
 
 # CPU-only PyTorch on every platform (the default Linux wheel bundles CUDA, ~2 GB).
