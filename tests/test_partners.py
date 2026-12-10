@@ -1,7 +1,12 @@
 import pandas as pd
 import pytest
 
-from drosophila.connectome.partners import UNTYPED, summarize_partner_types, threshold_table
+from drosophila.connectome.partners import (
+    UNTYPED,
+    roi_weight,
+    summarize_partner_types,
+    threshold_table,
+)
 
 GF = {100: "GF_R", 200: "GF_L"}
 
@@ -80,3 +85,16 @@ def test_threshold_table():
     assert t.loc[5, "frac_synapses"] == pytest.approx(15 / 18)
     assert t.loc[11, "connections"] == 0
     assert t.loc[11, "frac_synapses"] == 0.0
+
+
+def test_roi_weight_counts_post_in_listed_rois_only():
+    info = {"LTct": {"post": 70}, "IntTct": {"pre": 2, "post": 5}, "SAD": {"post": 9}}
+    assert roi_weight(info, ["LTct", "IntTct"]) == 75
+    assert roi_weight(info, ["GNG"]) == 0
+
+
+def test_roi_weight_ignores_marked_names_and_handles_missing():
+    # neuPrint's hierarchy can mark primary ROIs as "LTct*"; those must not match "LTct".
+    assert roi_weight({"LTct": {"post": 3}}, ["LTct*"]) == 0
+    assert roi_weight(None, ["LTct"]) == 0
+    assert roi_weight({}, ["LTct"]) == 0

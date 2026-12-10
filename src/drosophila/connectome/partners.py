@@ -71,7 +71,7 @@ def summarize_partner_types(
         out = out.join(side_counts).fillna({c: 0 for c in side_counts.columns})
         out[side_counts.columns] = out[side_counts.columns].astype(int)
 
-    for col in ("superclass", "class"):
+    for col in ("superclass", "class", "subclass"):
         if col in edges:
             out[col] = by_type[col].agg(_mode)
 
@@ -98,6 +98,19 @@ def threshold_table(weights: pd.Series, thresholds: Iterable[int]) -> pd.DataFra
             }
         )
     return pd.DataFrame(rows)
+
+
+def roi_weight(roi_info: Mapping[str, Mapping[str, int]] | None, rois: Iterable[str]) -> int:
+    """Synapses of one connection that lie in `rois`.
+
+    roi_info: neuPrint's per-connection `conn_roiInfo`, e.g. {"LTct": {"pre": 3, "post": 3}}.
+    Counts `post` (postsynaptic sites), which is what neuPrint's connection weight counts.
+    Pass only non-overlapping (primary) ROIs, or synapses will be counted twice.
+    """
+    if not roi_info:
+        return 0
+    rois = set(rois)
+    return sum(int(v.get("post", 0)) for roi, v in roi_info.items() if roi in rois)
 
 
 def _mode(s: pd.Series):
