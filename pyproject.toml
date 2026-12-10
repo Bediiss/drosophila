@@ -59,3 +59,8 @@ markers = [
     "network: needs network access and a neuPrint token (deselected by default)",
 ]
 addopts = "-m 'not network'"
+filterwarnings = [
+    # torch sparse CSR is "beta"; these notices are informational
+    "ignore:Sparse CSR tensor support is in beta:UserWarning",
+    "ignore:Sparse invariant checks are implicitly disabled:UserWarning",
+]

@@ -1,0 +1,240 @@
+"""Leaky integrate-and-fire network, equivalent to Shiu et al. 2024 (see ADR 0003).
+
+Units: time in ms, voltage in mV, rates in Hz.
+
+Per step (same order as Brian2 in the reference model):
+  1. exact update of v and g for non-refractory neurons (+ optional gap-junction term)
+  2. spike if v > v_th and not refractory
+  3. deliver synaptic input scheduled for this step (spikes from `delay_steps` ago): g += w
+  4. Poisson input: v += poisson_weight for each event
+  5. reset spiking neurons: v = v_rst, g = 0
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+import torch
+
+
+@dataclass(frozen=True)
+class LIFParams:
+    """Defaults are Shiu et al. 2024 `default_params` (model.py at commit 91bdd1e)."""
+
+    v_0: float = -52.0  # mV resting potential
+    v_rst: float = -52.0  # mV reset potential
+    v_th: float = -45.0  # mV threshold
+    tau_m: float = 20.0  # ms membrane time constant
+    tau_syn: float = 5.0  # ms synaptic time constant
+    t_ref: float = 2.2  # ms refractory period
+    t_delay: float = 1.8  # ms synaptic delay
+    w_syn: float = 0.275  # mV per synapse
+    f_poisson: float = 250.0  # Poisson kick = w_syn * f_poisson (68.75 mV)
+    dt: float = 0.1  # ms
+
+    @property
+    def delay_steps(self) -> int:
+        return round(self.t_delay / self.dt)
+
+    @property
+    def ref_steps(self) -> int:
+        return round(self.t_ref / self.dt)
+
+    @property
+    def poisson_weight(self) -> float:
+        return self.w_syn * self.f_poisson
+
+    def decay(self) -> tuple[float, float, float]:
+        """(a_m, a_s, c) for the exact one-step update."""
+        a_m = math.exp(-self.dt / self.tau_m)
+        a_s = math.exp(-self.dt / self.tau_syn)
+        c = self.tau_syn / (self.tau_syn - self.tau_m) * (a_s - a_m)
+        return a_m, a_s, c
+
+
+@dataclass
+class SimResult:
+    """Spikes as parallel arrays (one entry per spike)."""
+
+    trial: np.ndarray
+    neuron: np.ndarray
+    step: np.ndarray
+    n_trials: int
+    n_neurons: int
+    dt: float
+    n_steps: int
+
+    @property
+    def t_ms(self) -> np.ndarray:
+        return self.step * self.dt
+
+    def rates_hz(self) -> np.ndarray:
+        """Mean firing rate per neuron over trials, in Hz."""
+        counts = np.bincount(self.neuron, minlength=self.n_neurons)
+        return counts / (self.n_trials * self.n_steps * self.dt / 1000.0)
+
+    def counts_per_trial(self, neuron: int) -> np.ndarray:
+        sel = self.neuron == neuron
+        return np.bincount(self.trial[sel], minlength=self.n_trials)
+
+
+class LIFNetwork:
+    """A fixed network: weights, refractory periods, optional gap junctions.
+
+    weights: (n, n) sparse CSR tensor, row = presynaptic, col = postsynaptic, values in mV
+        (already signed and scaled, e.g. sign × synapse count × w_syn).
+    gap: optional (n, n) sparse tensor of dimensionless coupling k_ij (symmetric).
+    """
+
+    def __init__(
+        self,
+        weights: torch.Tensor,
+        params: LIFParams | None = None,
+        *,
+        gap: torch.Tensor | None = None,
+        dtype: torch.dtype = torch.float64,
+    ):
+        if weights.layout != torch.sparse_csr:
+            raise ValueError("weights must be a sparse CSR tensor (row = presynaptic)")
+        n = weights.shape[0]
+        if weights.shape != (n, n):
+            raise ValueError(f"weights must be square, got {tuple(weights.shape)}")
+        self.n = n
+        self.params = params or LIFParams()
+        self.dtype = dtype
+        self.crow = weights.crow_indices().to(torch.int64)
+        self.col = weights.col_indices().to(torch.int64)
+        self.val = weights.values().to(dtype)
+        self.gap = None
+        if gap is not None:
+            if gap.shape != (n, n):
+                raise ValueError("gap must have the same shape as weights")
+            g = gap.to_sparse_coo().coalesce().to(dtype)
+            self.gap = g
+            self.gap_rowsum = torch.sparse.sum(g, dim=1).to_dense()
+
+    def run(
+        self,
+        n_steps: int,
+        *,
+        n_trials: int = 1,
+        seed: int = 0,
+        poisson_targets: list[int] | np.ndarray | None = None,
+        poisson_rate_hz: float = 0.0,
+        silenced: list[int] | np.ndarray | None = None,
+        v_init: torch.Tensor | None = None,
+        g_init: torch.Tensor | None = None,
+        record_v: list[int] | None = None,
+    ) -> tuple[SimResult, torch.Tensor | None]:
+        """Simulate `n_steps` steps for `n_trials` independent trials.
+
+        Poisson targets get refractory period 0 and are kicked by `params.poisson_weight`
+        with probability rate × dt per step (as Brian2 `PoissonInput(N=1)`).
+        Silenced neurons still spike but send no synaptic output (as Shiu's `silence`).
+        record_v: neuron indices whose membrane potential is recorded at every step (after
+        reset), returned as (n_steps, n_trials, len(record_v)).
+        """
+        p = self.params
+        n, b, dt = self.n, n_trials, p.dt
+        a_m, a_s, c = p.decay()
+        gen = torch.Generator().manual_seed(seed)
+
+        v = torch.full((b, n), p.v_0, dtype=self.dtype) if v_init is None else v_init.clone()
+        g = torch.zeros((b, n), dtype=self.dtype) if g_init is None else g_init.clone()
+        v, g = v.reshape(b, n).to(self.dtype), g.reshape(b, n).to(self.dtype)
+
+        ref_steps = torch.full((n,), p.ref_steps, dtype=torch.int64)
+        targets = torch.as_tensor(
+            np.asarray(poisson_targets if poisson_targets is not None else [], dtype=np.int64)
+        )
+        ref_steps[targets] = 0
+        last_spike = torch.full((b, n), -(10**9), dtype=torch.int64)
+
+        val = self.val
+        if silenced is not None and len(silenced):
+            val = val.clone()
+            sil = torch.as_tensor(np.asarray(silenced, dtype=np.int64))
+            for i in sil.tolist():
+                val[self.crow[i] : self.crow[i + 1]] = 0.0
+
+        d = p.delay_steps
+        if d < 1:
+            raise ValueError("delay must be at least one step")
+        ring = torch.zeros((d, b * n), dtype=self.dtype)
+        p_event = poisson_rate_hz * dt / 1000.0
+        if not 0.0 <= p_event <= 1.0:
+            raise ValueError(f"rate × dt must be in [0, 1], got {p_event}")
+
+        rec = None
+        if record_v is not None:
+            rec_idx = torch.as_tensor(record_v, dtype=torch.int64)
+            rec = torch.empty((n_steps, b, len(record_v)), dtype=self.dtype)
+
+        out_trial, out_neuron, out_step = [], [], []
+        for step in range(n_steps):
+            # 1. exact update of non-refractory neurons
+            free = (step - last_spike) >= ref_steps
+            v_new = p.v_0 + (v - p.v_0) * a_m + g * c
+            if self.gap is not None:
+                coupling = torch.sparse.mm(self.gap, v.T).T - v * self.gap_rowsum
+                v_new = v_new + dt * coupling / p.tau_m
+            g_new = g * a_s
+            v = torch.where(free, v_new, v)
+            g = torch.where(free, g_new, g)
+
+            # 2. threshold
+            spiking = (v > p.v_th) & free
+
+            # 3. deliver input scheduled for this step, then clear the slot
+            slot = step % d
+            g += ring[slot].view(b, n)
+            ring[slot].zero_()
+
+            # 4. Poisson kicks to v
+            if len(targets) and p_event > 0:
+                hits = torch.rand((b, len(targets)), generator=gen, dtype=self.dtype) < p_event
+                v[:, targets] += hits.to(self.dtype) * p.poisson_weight
+
+            # 5. reset, record, and schedule outgoing input for step + d (same slot)
+            idx = spiking.nonzero(as_tuple=False)
+            if len(idx):
+                tr, ne = idx[:, 0], idx[:, 1]
+                v[tr, ne] = p.v_rst
+                g[tr, ne] = 0.0
+                last_spike[tr, ne] = step
+                out_trial.append(tr)
+                out_neuron.append(ne)
+                out_step.append(torch.full_like(ne, step))
+                self._propagate(ring[slot], tr, ne, val)
+            if rec is not None:
+                rec[step] = v[:, rec_idx]
+
+        def cat(xs):
+            return torch.cat(xs).numpy() if xs else np.empty(0, np.int64)
+
+        result = SimResult(
+            trial=cat(out_trial),
+            neuron=cat(out_neuron),
+            step=cat(out_step),
+            n_trials=b,
+            n_neurons=n,
+            dt=dt,
+            n_steps=n_steps,
+        )
+        return result, rec
+
+    def _propagate(self, buf: torch.Tensor, tr: torch.Tensor, ne: torch.Tensor, val) -> None:
+        """Add the outgoing weights of spiking (trial, neuron) pairs into buf (b*n,)."""
+        starts = self.crow[ne]
+        counts = self.crow[ne + 1] - starts
+        total = int(counts.sum())
+        if total == 0:
+            return
+        offsets = torch.arange(total) - torch.repeat_interleave(
+            torch.cumsum(counts, 0) - counts, counts
+        )
+        pos = torch.repeat_interleave(starts, counts) + offsets
+        dest = torch.repeat_interleave(tr, counts) * self.n + self.col[pos]
+        buf.index_add_(0, dest, val[pos])

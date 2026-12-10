@@ -1,0 +1,145 @@
+import math
+
+import numpy as np
+import pytest
+import torch
+
+from drosophila.sim.lif import LIFNetwork, LIFParams
+
+P = LIFParams()
+
+
+def csr(n, edges):
+    """edges: list of (pre, post, weight_mV)."""
+    if not edges:
+        return torch.sparse_coo_tensor(
+            torch.empty((2, 0), dtype=torch.int64), torch.empty(0, dtype=torch.float64), (n, n)
+        ).to_sparse_csr()
+    pre, post, w = zip(*edges, strict=True)
+    idx = torch.tensor([pre, post], dtype=torch.int64)
+    vals = torch.tensor(w, dtype=torch.float64)
+    return torch.sparse_coo_tensor(idx, vals, (n, n)).to_sparse_csr()
+
+
+def test_params_match_shiu_defaults():
+    assert (P.v_0, P.v_rst, P.v_th) == (-52.0, -52.0, -45.0)
+    assert (P.tau_m, P.tau_syn, P.t_ref, P.t_delay, P.w_syn) == (20.0, 5.0, 2.2, 1.8, 0.275)
+    assert P.delay_steps == 18 and P.ref_steps == 22
+    assert P.poisson_weight == pytest.approx(68.75)
+
+
+def test_single_psp_matches_analytic_solution_and_delay():
+    """Neuron 0 spikes at step 0; neuron 1 receives w after exactly 18 steps, then follows
+    u(t) = w * tau_s/(tau_s - tau_m) * (exp(-t/tau_s) - exp(-t/tau_m))."""
+    w = 2.0
+    net = LIFNetwork(csr(2, [(0, 1, w)]))
+    v0 = torch.tensor([[-40.0, P.v_0]], dtype=torch.float64)
+    res, rec = net.run(120, v_init=v0, record_v=[1])
+    assert list(res.step[res.neuron == 0]) == [0]
+    u = rec[:, 0, 0].numpy() - P.v_0
+    assert np.all(u[: P.delay_steps + 1] == 0.0)  # nothing before (and at) the delivery step
+    k = np.arange(1, 120 - P.delay_steps)
+    t = k * P.dt
+    amp = w * P.tau_syn / (P.tau_syn - P.tau_m)
+    expected = amp * (np.exp(-t / P.tau_syn) - np.exp(-t / P.tau_m))
+    np.testing.assert_allclose(u[P.delay_steps + k], expected, rtol=1e-12, atol=1e-12)
+    assert u.max() > 0 and not (res.neuron == 1).any()  # subthreshold
+
+
+def test_inhibitory_input_hyperpolarizes():
+    # Peak of a w = -3 mV PSP: w * tau_s/(tau_s - tau_m) * max(e^-t/5 - e^-t/20) = -0.47 mV.
+    net = LIFNetwork(csr(2, [(0, 1, -3.0)]))
+    _, rec = net.run(120, v_init=torch.tensor([[-40.0, P.v_0]], dtype=torch.float64), record_v=[1])
+    assert rec[:, 0, 0].min() == pytest.approx(P.v_0 - 0.4725, abs=2e-3)
+    assert rec[:, 0, 0].max() <= P.v_0
+
+
+def _driven_pair(silenced=None, seed=0, n_steps=400):
+    # Neuron 0: Poisson every step (rate*dt = 1). Neuron 1: strongly driven by 0.
+    net = LIFNetwork(csr(2, [(0, 1, 100.0)]))
+    return net.run(
+        n_steps, seed=seed, poisson_targets=[0], poisson_rate_hz=10_000.0, silenced=silenced,
+        record_v=[1],
+    )  # fmt: skip
+
+
+def test_reset_and_refractory_period():
+    res, rec = _driven_pair()
+    s1 = res.step[res.neuron == 1]
+    assert len(s1) > 5
+    # Input keeps arriving (and accumulating in g) during refractoriness, but the spike reset
+    # cleared g, so the neuron needs one more step after the refractory period ends.
+    isi = set(np.diff(s1))
+    assert len(isi) == 1 and min(isi) >= P.ref_steps
+    v1 = rec[:, 0, 0].numpy()
+    for s in s1[:-1]:
+        assert np.all(v1[s : s + P.ref_steps] == P.v_rst)  # frozen at reset while refractory
+
+
+def test_poisson_target_kick_and_no_refractory():
+    res, _ = _driven_pair()
+    s0 = res.step[res.neuron == 0]
+    # Kick every step, refractory 0: spike, reset, kicked again, spike next step...
+    assert set(np.diff(s0)) == {2}
+
+
+def test_silencing_removes_output_but_neuron_still_spikes():
+    res, rec = _driven_pair(silenced=[0])
+    assert (res.neuron == 0).any()
+    assert not (res.neuron == 1).any()
+    assert rec[:, 0, 0].max() == P.v_0
+
+
+def test_poisson_rate_matches_request():
+    net = LIFNetwork(csr(1, []))
+    res, _ = net.run(10_000, n_trials=50, seed=1, poisson_targets=[0], poisson_rate_hz=100.0)
+    assert res.rates_hz()[0] == pytest.approx(100.0, rel=0.06)
+
+
+def test_same_seed_same_spikes_and_trials_differ():
+    net = LIFNetwork(csr(3, [(0, 1, 5.0), (1, 2, 5.0)]))
+    kw = dict(n_trials=4, poisson_targets=[0], poisson_rate_hz=300.0)
+    a, _ = net.run(2_000, seed=7, **kw)
+    b, _ = net.run(2_000, seed=7, **kw)
+    c, _ = net.run(2_000, seed=8, **kw)
+    for x, y in [(a.trial, b.trial), (a.neuron, b.neuron), (a.step, b.step)]:
+        np.testing.assert_array_equal(x, y)
+    assert not np.array_equal(a.step, c.step)
+    per_trial = [set(a.step[(a.trial == t) & (a.neuron == 0)]) for t in range(4)]
+    assert len({frozenset(s) for s in per_trial}) == 4  # trials are independent draws
+
+
+def test_gap_junction_couples_voltages_and_is_off_by_default():
+    v_init = torch.tensor([[-52.0, -46.0]], dtype=torch.float64)
+    n_steps = 200
+    plain = LIFNetwork(csr(2, []))
+    _, rec0 = plain.run(n_steps, v_init=v_init, record_v=[0, 1])
+    zero_gap = LIFNetwork(csr(2, []), gap=csr(2, []).to_sparse_coo())
+    _, rec_zero = zero_gap.run(n_steps, v_init=v_init, record_v=[0, 1])
+    torch.testing.assert_close(rec0, rec_zero)  # an empty gap matrix changes nothing
+
+    k = 0.5
+    coupled = LIFNetwork(csr(2, []), gap=csr(2, [(0, 1, k), (1, 0, k)]).to_sparse_coo())
+    _, rec1 = coupled.run(n_steps, v_init=v_init, record_v=[0, 1])
+    diff0 = (rec0[:, 0, 1] - rec0[:, 0, 0]).numpy()
+    diff1 = (rec1[:, 0, 1] - rec1[:, 0, 0]).numpy()
+    t = (np.arange(n_steps) + 1) * P.dt
+    # Without coupling the difference decays with tau_m; with it, with tau_m / (1 + 2k).
+    np.testing.assert_allclose(diff0, 6.0 * np.exp(-t / P.tau_m), rtol=1e-9)
+    np.testing.assert_allclose(diff1, 6.0 * np.exp(-(1 + 2 * k) * t / P.tau_m), rtol=1e-2)
+    assert abs(diff1[-1]) < abs(diff0[-1])
+
+
+def test_rejects_bad_inputs():
+    with pytest.raises(ValueError):
+        LIFNetwork(csr(2, []).to_sparse_coo())
+    net = LIFNetwork(csr(1, []))
+    with pytest.raises(ValueError):
+        net.run(10, poisson_targets=[0], poisson_rate_hz=20_000.0)
+
+
+def test_decay_constants():
+    a_m, a_s, c = P.decay()
+    assert a_m == pytest.approx(math.exp(-0.1 / 20))
+    assert a_s == pytest.approx(math.exp(-0.1 / 5))
+    assert c > 0
