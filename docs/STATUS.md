@@ -5,9 +5,9 @@ Last updated: 2026-12-10. Read this together with `CLAUDE.md` (the project brief
 
 ## Where we are
 
-**Milestone M0 (data access and circuit extraction): tasks 1–4 of 7 are done.**
+**Milestone M0 (data access and circuit extraction): tasks 1–5 of 7 are done.**
 The plan for tasks 3–7 was **approved by the owner on 2026-12-10**, including adding matplotlib
-and PyYAML at task 6. Task 5 is next.
+and PyYAML at task 6. Task 6 is next, once the owner approves the sign rule proposed in task 5.
 
 ## Done
 
@@ -125,9 +125,74 @@ the correspondence. Find one before adding GFC gap-junction edges.
 **For task 5:** Allen & Murphey 2007 shows the GF itself is cholinergic. Check that the
 dataset's NT prediction for DNp01 agrees.
 
+### Task 5: neurotransmitter fields (2026-12-10)
+
+Run with `uv run python scripts/dnp01_nt.py`, after the task 3 and 4 scripts. The helpers are
+in `connectome/nt.py`, with offline tests in `tests/test_nt.py`. Covers 1,413 partner neurons
+(inputs and outputs).
+
+- **What `consensusNt` is:** the MaleCNS paper defines it as `celltypePredictedNt`, overridden
+  where experimental ground truth exists for the cell type. Octopamine and serotonin are set to
+  `unclear` because of thin validation data. The authors recommend it for most analyses
+  ([MaleCNS paper, PMC12636603](https://pmc.ncbi.nlm.nih.gov/articles/PMC12636603/)).
+  In our partners a handful of neurons still carry octopamine or serotonin in `consensusNt`;
+  presumably these are ground-truth overrides, but that's unverified.
+- **The columns mostly agree:** the three label columns agree on 97–98% of partners. Most
+  disagreements are `consensusNt` either setting `unclear` where the prediction was serotonin
+  (14 neurons), or resolving an `unclear` prediction to acetylcholine (16).
+- **Confidence:** the median `celltypePredictedNtConfidence` is 0.94. Only 0.8% of partners are
+  below 0.5 and 4.7% below 0.7. Neurons whose `consensusNt` is `unclear` have a median of 0.52,
+  so `consensusNt` already filters out low-confidence types.
+- **Literature cross-checks:**
+  - DNp01 is `acetylcholine` (prediction confidence only 0.53), which agrees with Allen &
+    Murphey 2007.
+  - LC4, LPLC2 and GFC2–4 are acetylcholine with confidence ≥0.95.
+  - TTMn is predicted histamine (0.52), but its `consensusNt` is glutamate. TTMn's output is
+    to muscle, not to neurons, so this doesn't affect CNS signs.
+- **GF synapses by partner `consensusNt`:**
+
+  | | ACh | GABA | Glu | unclear | other |
+  |---|---|---|---|---|---|
+  | Inputs (partner → GF) | 63.8% | 30.4% | 5.2% | 0.5% | <0.1% |
+  | Outputs (GF → partner) | 59.7% | 29.1% | 9.1% | 2.0% | <0.1% |
+
+- **The one `unclear` type that matters is `PSI`** (confidence 0.37; 111 synapses with the GF).
+  It's the only route to the flight-muscle motor neurons. Allen & Murphey 2007 state that PSI
+  drives the DLM motor neurons through cholinergic synapses, citing Gorczyca & Hall 1984
+  (*J Neurogenet*, "Identification of a cholinergic synapse in the giant fiber pathway of
+  *Drosophila* using conditional mutations of acetylcholine synthesis"; verified from its
+  title and abstract and the citing paper only).
+
+#### Proposed sign rule (awaiting owner approval)
+
+1. **NT label:** use `consensusNt`. No extra confidence cutoff, because `consensusNt` already
+   marks low-confidence types `unclear`. Keep `celltypePredictedNtConfidence` on every edge so
+   sensitivity runs can filter on it later.
+2. **NT → sign:**
+
+   | NT | Sign | Basis |
+   |---|---|---|
+   | acetylcholine | +1 | Standard in fly CNS models |
+   | gaba | −1 | Standard |
+   | glutamate | −1 | **Assumption:** inhibitory through GluClα in the fly CNS, but context-dependent (CLAUDE.md §3). Shiu et al. 2024 also used inhibitory, per a review; confirm in their methods at M1. In M2, run a sensitivity check with glutamate = +1. |
+   | histamine | −1 | **Assumption** (histamine-gated chloride channels). Affects 2 synapses here. |
+   | dopamine, octopamine, serotonin | 0 | Neuromodulators, left out of fast LIF dynamics. **Differs from Shiu et al. 2024**, who reportedly treated them as excitatory. Affects 5 synapses here. |
+   | unclear / missing | 0 | Unless a literature override exists. |
+
+3. **Literature overrides:** `PSI` → acetylcholine (+1), citing Allen & Murphey 2007 and
+   Gorczyca & Hall 1984.
+4. **Provenance on every edge:** `nt`, `nt_source` (`connectome` for `consensusNt`,
+   `literature` for an override), `sign`, and `sign_source` (`connectome` for ACh/GABA,
+   `assumed` for glutamate, histamine and the zeroed classes). This sits alongside the edge's
+   own `source` field from CLAUDE.md §3.
+
+Implementation goes in task 6, in `connectome/subgraph.py`, with the table as YAML config.
+It gets recorded in `docs/assumptions.md` at task 7.
+
 ## In progress
 
-Nothing is half-written. Every change is committed. The work is paused at the plan-approval point for tasks 3–7.
+Nothing is half-written. Every change is committed. Waiting for the owner to approve the
+proposed sign rule (task 5) before starting task 6.
 
 ## Decisions made
 
@@ -149,8 +214,8 @@ Nothing is half-written. Every change is committed. The work is paused at the pl
 
 ## Open questions
 
-1. **Which neurotransmitter column sets the sign**, and with what confidence cutoff? Decide
-   at task 5 by comparing the columns across DNp01's partners. Record the choice in `docs/assumptions.md`.
+1. **Which neurotransmitter column sets the sign:** proposed in task 5 (`consensusNt`, no extra cutoff). Awaiting the owner's approval.
+   Record the choice in `docs/assumptions.md` once it's approved.
 2. ~~**Minimum synapse count for the subgraph.**~~ **Decided 2026-12-10: 5 synapses per
    connection** (approved by the owner). See the task 3 table. Record it in `docs/assumptions.md`
    at task 7.
@@ -162,11 +227,11 @@ Nothing is half-written. Every change is committed. The work is paused at the pl
 
 ## Next step
 
-This plan for M0 tasks 3–7 is approved. Do it one commit per step. Tasks 3 and 4 are done.
+This plan for M0 tasks 3–7 is approved. Do it one commit per step. Tasks 3, 4 and 5 are done.
 
 3. ~~**Inputs to DNp01:**~~ (done) fetch all upstream partners and rank them by synapse count, grouped by cell type and split by side. Confirm the exact LC4 and LPLC2 type strings by querying. Check that they rank near the top.
 4. ~~**Outputs of DNp01 in the nerve cord:**~~ (done) first check the actual brain-region names in the data, then use `superclass`/`class` to find motor-related targets. List the known targets that are missing because they connect through electrical synapses, with verified citations.
-5. **Neurotransmitter fields:** compare how the columns agree and how their confidence values are distributed. Propose the sign rule.
+5. ~~**Neurotransmitter fields:**~~ (done; the sign rule awaits approval) compare how the columns agree and how their confidence values are distributed. Propose the sign rule.
 6. **Subgraph extraction:** write `src/drosophila/connectome/subgraph.py`. It starts from DNp01 and follows connections upstream and downstream to a depth set in a config file, keeping only connections above a minimum synapse count. Each connection records its synapse count, sign and `source` (`connectome`, `literature` or `assumed`). Save the result to `data/processed/*.parquet` and plot it grouped by cell type. Add offline tests on a small made-up graph. **This adds matplotlib and PyYAML as dependencies** (approval needed).
 7. **Docs:** write `docs/assumptions.md` and start `docs/validation_targets.md`. Any citation that can't be verified is marked unverified.
 
