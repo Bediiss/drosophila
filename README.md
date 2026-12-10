@@ -20,6 +20,11 @@ uv run ruff check .
 neuPrint access: log in at https://neuprint.janelia.org, copy your API token from the account
 page, and set it as the environment variable `NEUPRINT_APPLICATION_CREDENTIALS`. Never commit it.
 
+```bash
+uv run python scripts/check_neuprint.py   # verify access, fetch DNp01 (cached in data/cache/)
+uv run pytest -m network                   # integration tests (need the token)
+```
+
 ## Scientific caveats
 
 1. **A connectome is structure, not an executable brain.** Dynamics, synaptic time constants,
