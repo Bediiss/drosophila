@@ -5,8 +5,9 @@ model grounded in real synaptic connectivity from the Janelia **MaleCNS v1.0** c
 
 The first target circuit is looming stimulus → LC4 / LPLC2 → Giant Fiber (DNp01) → escape.
 
-Status: **M0 complete** (data access and circuit extraction). Nothing is simulated yet; M1
-(baseline simulator) is next. See `docs/STATUS.md` for progress, `docs/assumptions.md` for every modelling
+Status: **M1 complete** (baseline simulator). Our PyTorch LIF reproduces Shiu et al. 2024's
+sugar → MN9 result on FlyWire and runs on the MaleCNS escape subgraph. M2 (escape experiment)
+is next. See `docs/STATUS.md` for progress, `docs/assumptions.md` for every modelling
 assumption, and `docs/validation_targets.md` for the published results the model must match.
 
 ## Setup
@@ -44,6 +45,23 @@ uv run python scripts/dnp01_nt.py           # neurotransmitter columns compared
 uv run python scripts/extract_subgraph.py   # signed escape subgraph -> data/processed/
 ```
 
+M1 simulator:
+
+```bash
+uv run python scripts/run_subgraph_sim.py configs/m1_subgraph_smoke.yaml   # LIF on the escape subgraph
+```
+
+Reproducing Shiu et al. 2024 (optional; needs Brian2 and their repository, see
+`docs/STATUS.md` for the pinned commit):
+
+```bash
+git clone https://github.com/philshiu/Drosophila_brain_model external/Drosophila_brain_model
+git -C external/Drosophila_brain_model checkout 91bdd1e7dcf193f3e7ca5a8933497fcef63b7960
+uv run --group reference python scripts/reference/run_shiu_reference.py   # their Brian2 model
+uv run python scripts/reference/run_shiu_torch.py                         # our simulator
+uv run python scripts/reference/compare_shiu.py
+```
+
 ## Scientific caveats
 
 1. **A connectome is structure, not an executable brain.** Dynamics, synaptic time constants,
@@ -64,6 +82,12 @@ This project uses the **MaleCNS v1.0** connectome, produced by the Janelia FlyEM
 of Molecular Biology and Google Research. The data is licensed under
 [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/). See
 https://male-cns.janelia.org/ for the dataset and its citation.
+
+The M1 validation also uses **FlyWire** connectome data (materialization 630) as distributed
+with Shiu et al. 2024's code (https://github.com/philshiu/Drosophila_brain_model, MIT). FlyWire
+data is licensed **CC BY-NC 4.0** (non-commercial; see https://flywire.ai/guidelines). It is
+downloaded into `external/` and never redistributed here. If you use it, cite the FlyWire papers
+(Dorkenwald et al. 2024 and Schlegel et al. 2024, *Nature*) and Shiu et al. 2024.
 
 This project is independent and is not affiliated with or endorsed by any of these institutions.
 

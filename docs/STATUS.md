@@ -1,9 +1,19 @@
 # Project status and handoff
 
-Last updated: 2026-12-10. Read this together with `CLAUDE.md` (the project brief) and
-`docs/decisions/0001-tooling.md` before starting work.
+Last updated: 2026-12-11. Read this together with `CLAUDE.md` (the project brief) and
+the ADRs in `docs/decisions/` before starting work.
 
 ## Where we are
+
+**Milestone M1 (baseline simulator) is complete** (2026-12-11). Both items in its "done when"
+are met:
+
+- **One published result reproduced:** Shiu et al. 2024's sugar-receptor → MN9 result
+  (FlyWire 630), with their own Brian2 code and then with our PyTorch simulator. The criteria
+  pass (see "M1" below).
+- **Our PyTorch LIF runs on the M0 subgraph,** with unit tests, deterministically.
+
+**M2 (escape experiment) has not started.** It needs a plan approved by the owner first.
 
 **Milestone M0 (data access and circuit extraction) is complete** (2026-12-10). Every item in
 its "done when" is met:
@@ -13,8 +23,7 @@ its "done when" is met:
 - LC4 and LPLC2 confirmed as the #1 and #2 inputs.
 - The escape subgraph extracted to Parquet and plotted.
 
-CI runs ruff and the offline tests. **M1 (baseline simulator) has not started.** It needs a
-plan approved by the owner first (CLAUDE.md §9).
+CI runs ruff and the offline tests.
 
 ## Done
 
@@ -276,9 +285,75 @@ tests are deselected by default). No secrets, no data. The steps were checked lo
 fresh clone with no `data/` and no token: 43 passed. **It has not run on GitHub yet**, because
 the repo has no remote.
 
+### M1: baseline simulator (2026-12-10 to 2026-12-11)
+
+The plan was approved with four owner conditions:
+1. torch (CPU) at runtime, Brian2 only in the optional `reference` group, not in CI;
+2. Shiu's repository cloned (not vendored) into `external/` at a pinned commit, sizes and
+   licence checked first, and the FlyWire result reproduced before anything moves to MaleCNS;
+3. gap junctions as a mechanism only, off and uncalibrated;
+4. push to GitHub as appropriate.
+
+- **Dependencies:**
+  - `torch` 2.15.0+cpu, taken from the PyTorch CPU index on every platform.
+  - The `reference` group holds `brian2>=2.9,<2.10`, `numpy<2.4` and `joblib`. Brian2 2.9 is
+    the last release for Python 3.11, and it breaks on NumPy 2.4.
+  - **Brian2 runs here with the `numpy` code-generation target.** Cython needs the MSVC Build
+    Tools, which aren't installed. This affects speed only.
+- **Shiu's repository** is cloned into `external/Drosophila_brain_model` (gitignored) at
+  **`91bdd1e7dcf193f3e7ca5a8933497fcef63b7960`**. That's about 190 MB, including the FlyWire
+  630 data (90 MB) and the 783 data (104 MB). The code is MIT-licensed. **The FlyWire data is CC
+  BY-NC 4.0 (non-commercial)**: it stays in `external/`, is never committed, and requires
+  citing the FlyWire papers (see README). `sez_neurons.pickle` is not loaded, since pickles
+  can run code.
+- **Simulator:** `sim/lif.py` and `sim/network.py` implement exactly Shiu's model (ADR 0003),
+  with optional symmetric gap junctions, off by default.
+- **A bug found and fixed during validation.** Brian2 drops any input that arrives while a
+  neuron is refractory: `unless refractory` variables get a conditional write. Our first
+  version kept that input and was 17–28% too active. Now our simulator and Brian2 produce
+  **identical spike trains** on deterministic test networks (`tests/test_brian2_equivalence.py`,
+  run with the `reference` group).
+- **Reproduction** (FlyWire 630; 21 right sugar receptors; 30 trials × 1 s; `scripts/reference/`):
+
+  | Experiment | MN9, authors' stored | MN9, Brian2 rerun | MN9, PyTorch | PyTorch vs Brian2 | rate r |
+  |---|---|---|---|---|---|
+  | sugar 200 Hz | 93.3 ± 3.2 Hz | 94.2 ± 4.3 | 93.6 ± 5.4 | −0.7% | 1.000 |
+  | sugar 100 Hz | 67.0 ± 6.7 | 66.8 ± 4.8 | 67.6 ± 4.5 | +1.2% | 1.000 |
+  | 100 Hz, silence …937543 | 63.3 ± 4.8 | 63.6 ± 4.4 | 64.1 ± 4.0 | +0.8% | 1.000 |
+  | 100 Hz, silence …754367 | 66.9 ± 6.2 | 67.5 ± 4.7 | 68.5 ± 5.5 | +1.4% | 1.000 |
+  | 100 Hz, silence …695448 | 71.2 ± 4.5 | 70.1 ± 5.0 | 70.3 ± 4.2 | +0.3% | 0.999 |
+
+  The criteria were MN9 within ±10% and r > 0.95: **all pass**. The Brian2 rerun also matches
+  the authors' stored files (r ≥ 0.999). Note that the notebook text says 200 Hz is the default,
+  but `model.py` now defaults to 150 Hz. The stored `sugarR` result was made at 200 Hz (sugar
+  neurons fire at 197 Hz), so we ran 200 Hz explicitly. Timings are in
+  `benchmarks/m1_shiu_flywire630.md`: about 5 min per experiment for both simulators.
+- **Smoke run on the M0 subgraph** (`configs/m1_subgraph_smoke.yaml`, about 3 min,
+  deterministic):
+
+  | Mean rate (Hz) at stimulus 20 / 50 / 100 Hz | control | GF silenced |
+  |---|---|---|
+  | DNp01 (GF) | 208 / 255 / 290 | (still spikes, but sends nothing) |
+  | TTMn | 68 / 73 / 79 | 13 / 25 / 33 |
+  | PSI | 35 / 53 / 66 | 28 / 47 / 59 |
+  | DLMn a, b | 47 / 54 / 58 | 0 / 0 / 0 |
+  | GFC2 | 40 / 47 / 51 | 4 / 8 / 13 |
+
+  It runs, it's deterministic, and silencing the GF cuts TTMn and the DLM output, in the
+  direction the literature predicts. **These are not escape predictions:**
+  - **The GF fires at 200–290 Hz.** The real GF fires one or a few spikes per loom. With
+    Shiu's w_syn, the 11k LC4/LPLC2 synapses onto the GF drive it far too hard under the
+    stand-in stimulus.
+  - **PSI fires but can't drive the DLMn on its own.** Each PSI spike gives about 12 mV of
+    input, or about 1.9 mV at the membrane. That's under threshold at 58 Hz, and `IN12B015`
+    inhibits the DLMn (984 synapses). In the fly, PSI drives the DLMn reliably.
+  - With the GF silenced, TTMn still fires (33 Hz) from other inputs.
+  - These are calibration questions for M2: w_syn and the stimulus, gap junctions, and
+    whether to keep the refractory input loss (assumption F2).
+
 ## In progress
 
-Nothing is half-written. Every change is committed. M0 is complete. Next: propose the M1 plan.
+Nothing is half-written. Every change is committed. M1 is complete. Next: propose the M2 plan.
 
 ## Decisions made
 
@@ -322,4 +397,11 @@ This plan for M0 tasks 3–7 is approved. Do it one commit per step. Tasks 3–7
 
 Then: ~~`scripts/download_data.py`~~ (done), ~~the GitHub Actions CI workflow~~ (done). **M0 is complete.**
 
-**Next: propose a plan for M1** (reproduce one Shiu et al. 2024 result, then our PyTorch LIF on the M0 subgraph with unit tests). Wait for the owner's approval before writing code. The encoder numbers marked TODO in `docs/validation_targets.md` are needed before M2, not M1.
+~~Propose a plan for M1~~ (done: M1 complete 2026-12-11).
+
+**Next: propose a plan for M2** (escape experiment), and wait for the owner's approval before
+writing code. M2 needs first:
+- the encoder numbers marked TODO in `docs/validation_targets.md` (von Reyn 2017, Ache 2019);
+- a decision on calibration: w_syn, gap-junction strength, and the refractory input loss
+  (assumption F2);
+- a way to measure short versus long escape, which needs a non-GF pathway or the body (M4).

@@ -119,16 +119,22 @@ LIF parameters, read verbatim from `default_params` in `model.py`:
 
 - **Equations:** `dv/dt = (v_0 − v + g) / t_mbr` and `dg/dt = −g / tau`. A presynaptic spike
   adds `w` to `g`. Weight = signed synapse count × `w_syn`.
-- **Signs** (paper Methods, via a summary of the page; confirm in full text at M1):
+- **Signs** (paper Methods, via a summary of the page). Not needed for M1, since their
+  connectivity file already carries signed counts; check the full text before relying on it:
   glutamate is inhibitory by default; dopamine, octopamine and serotonin are **excitatory**.
   This differs from our assumption C5 (`docs/assumptions.md`).
 - **How `w_syn` was set** (summary of Methods; confirm at M1): sugar-receptor activation at
   100 Hz gives about 80% of maximal MN9 firing.
 - **Headline result:** "the computational model can predict the activation phenotypes of a
   non-biased sample of cell types at greater than 90% accuracy" (paper Results).
-- **M1 target:** reproduce one published result with their model, e.g. sugar-receptor activation
-  driving MN9 in FlyWire. Then run our PyTorch LIF with these parameters on the M0 subgraph
-  and match a Brian2 reference on a small network.
+- **M1 target, met on 2026-12-11:** the sugar-receptor → MN9 result, reproduced on FlyWire
+  630 with their code (Brian2 2.9.0) and with our PyTorch LIF. MN9 rates:
+  - 200 Hz stimulation: authors' stored 93.3 Hz, Brian2 rerun 94.2 Hz, ours 93.6 Hz;
+  - 100 Hz stimulation: 67.0 / 66.8 / 67.6 Hz;
+  - per-neuron rates correlate at r ≥ 0.999 between any two of the three.
+
+  Details are in `docs/STATUS.md` (M1) and `data/reference/comparison.json`. The paper's own
+  shuffled-connectome control was not re-run.
 
 ---
 
