@@ -37,7 +37,7 @@ Later layers built on top of a validated core (NOT now): fantasy arena, virtual 
 | First sensory encoder | **Synthetic** LC4/LPLC2 activity from published response curves | Pixel → photoreceptor → T4/T5 → LC4 is its own research project. Upgrade later. |
 | Simulator | Leaky integrate-and-fire (LIF), PyTorch sparse, headless | Proven approach for whole fly brain models (Shiu et al. 2024). |
 | Body | FlyGym / NeuroMechFly (MuJoCo) — milestone M4 | Existing physics fly; don't build our own. |
-| License | Code: MIT or Apache-2.0. Data: CC-BY (attribute Janelia FlyEM). | |
+| License | Code: **Apache-2.0**. Data: CC-BY (attribute Janelia FlyEM). | Decided 2026-12-10, see `docs/STATUS.md`. |
 
 ---
 
@@ -103,7 +103,7 @@ Metrics for M2: escape probability, GF spike latency from stimulus onset, motor 
 
 ## 7. Tech stack (only add when needed)
 
-Now: Python 3.11+, NumPy, SciPy, pandas, PyArrow/Parquet, PyTorch, neuprint-python, navis, matplotlib, pytest, ruff, Hydra or plain YAML configs.
+Now: Python 3.11+, NumPy, SciPy, pandas, PyArrow/Parquet, PyTorch, neuprint-python, navis, matplotlib, pytest, ruff, plain YAML configs (not Hydra; see ADR 0001).
 M4: MuJoCo + FlyGym.
 Later, only with a benchmark justifying it: C++/CUDA kernels, FastAPI, Three.js.
 
