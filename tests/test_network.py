@@ -1,0 +1,86 @@
+import numpy as np
+import pandas as pd
+import pytest
+import torch
+
+from drosophila.sim.lif import LIFParams
+from drosophila.sim.network import csr_from_edges, from_shiu_files, from_subgraph
+
+P = LIFParams()
+
+
+def test_csr_from_edges_sums_duplicates_and_checks_range():
+    w = csr_from_edges(3, [0, 0, 1], [1, 1, 2], [1.0, 2.0, -4.0]).to_dense()
+    assert w[0, 1] == 3.0 and w[1, 2] == -4.0 and w.sum() == -1.0
+    with pytest.raises(ValueError):
+        csr_from_edges(2, [0], [2], [1.0])
+
+
+def test_from_shiu_files_uses_their_indexing_and_signed_weights(tmp_path):
+    comp = pd.DataFrame({"Completed": [True, True, True]}, index=[111, 222, 333])
+    comp.to_csv(tmp_path / "comp.csv")
+    con = pd.DataFrame(
+        {
+            "Presynaptic_ID": [111, 222],
+            "Postsynaptic_ID": [222, 333],
+            "Presynaptic_Index": [0, 1],
+            "Postsynaptic_Index": [1, 2],
+            "Connectivity": [4, 3],
+            "Excitatory": [1, -1],
+            "Excitatory x Connectivity": [4, -3],
+        }
+    )
+    con.to_parquet(tmp_path / "con.parquet")
+    built = from_shiu_files(tmp_path / "comp.csv", tmp_path / "con.parquet")
+    dense = torch.sparse_csr_tensor(built.net.crow, built.net.col, built.net.val, (3, 3)).to_dense()
+    assert dense[0, 1] == pytest.approx(4 * P.w_syn)
+    assert dense[1, 2] == pytest.approx(-3 * P.w_syn)
+    assert built.idx([333, 111]) == [2, 0]
+
+
+def _subgraph():
+    nodes = pd.DataFrame({"bodyId": [30, 10, 20]})
+    edges = pd.DataFrame(
+        {
+            "bodyId_pre": [10, 20, 30, 10],
+            "bodyId_post": [20, 30, 10, 30],
+            "kind": ["chemical", "chemical", "chemical", "electrical"],
+            "weight": pd.array([6, 8, 5, None], dtype="Int64"),
+            "sign": pd.array([1, -1, 0, None], dtype="Int64"),
+            "source": ["connectome", "connectome", "connectome", "literature"],
+            "citation": [None, None, None, "Ref"],
+        }
+    )
+    return nodes, edges
+
+
+def _dense(built):
+    n = built.net.n
+    return torch.sparse_csr_tensor(built.net.crow, built.net.col, built.net.val, (n, n)).to_dense()
+
+
+def test_from_subgraph_signs_and_scaling():
+    built = from_subgraph(*_subgraph())
+    assert list(built.ids) == [10, 20, 30]
+    w = _dense(built)
+    i = built.index
+    assert w[i[10], i[20]] == pytest.approx(6 * P.w_syn)
+    assert w[i[20], i[30]] == pytest.approx(-8 * P.w_syn)
+    assert w[i[30], i[10]] == 0.0  # sign 0 carries no current
+    assert built.net.gap is None  # electrical synapses off by default
+
+
+def test_from_subgraph_gap_junctions_symmetric_when_enabled():
+    built = from_subgraph(*_subgraph(), gap_coupling=0.3)
+    g = built.net.gap.to_dense()
+    i = built.index
+    assert g[i[10], i[30]] == pytest.approx(0.3) and g[i[30], i[10]] == pytest.approx(0.3)
+    assert np.count_nonzero(g.numpy()) == 2
+
+
+def test_from_subgraph_rejects_uncited_electrical_edges():
+    nodes, edges = _subgraph()
+    edges.loc[3, "citation"] = None
+    from_subgraph(nodes, edges)  # fine while gap junctions are off
+    with pytest.raises(ValueError, match="citation"):
+        from_subgraph(nodes, edges, gap_coupling=0.3)
