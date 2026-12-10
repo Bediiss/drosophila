@@ -1,0 +1,22 @@
+# Data is never committed (see CLAUDE.md §6)
+data/
+
+# Secrets
+.env
+.env.*
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/
+
+# Tooling
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Local Claude Code settings
+.claude/settings.local.json

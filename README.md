@@ -1,0 +1,48 @@
+# Drosophila: a connectome-powered virtual fly
+
+A virtual *Drosophila melanogaster* whose sensory processing and behavior come from a neural
+model grounded in real synaptic connectivity from the Janelia **MaleCNS v1.0** connectome.
+
+The first target circuit is looming stimulus → LC4 / LPLC2 → Giant Fiber (DNp01) → escape.
+
+Status: **M0** (data access and circuit extraction). Nothing is simulated yet.
+
+## Setup
+
+Requires [uv](https://docs.astral.sh/uv/) and Python 3.11.
+
+```bash
+uv sync
+uv run pytest            # offline tests
+uv run ruff check .
+```
+
+neuPrint access: log in at https://neuprint.janelia.org, copy your API token from the account
+page, and set it as the environment variable `NEUPRINT_APPLICATION_CREDENTIALS`. Never commit it.
+
+## Scientific caveats
+
+1. **A connectome is structure, not an executable brain.** Dynamics, synaptic time constants,
+   sensory transduction and motor output are modeled approximations.
+2. **Electrical synapses are missing.** EM connectomes capture chemical synapses only. The giant
+   fiber pathway depends heavily on gap junctions; these are added from literature in a separate,
+   clearly labeled layer.
+3. **Signs are predicted, not measured.** Excitatory/inhibitory sign comes from neurotransmitter
+   predictions.
+4. **Weights are synapse counts times a global scale.** An assumption, not ground truth.
+5. **One animal.** No individual variability; left/right symmetry is the only internal
+   consistency check.
+
+## Data attribution
+
+This project uses the **MaleCNS v1.0** connectome, produced by the Janelia FlyEM project
+(HHMI Janelia Research Campus) with collaborators at the University of Cambridge, MRC Laboratory
+of Molecular Biology and Google Research. The data is licensed under
+[CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/). See
+https://male-cns.janelia.org/ for the dataset and its citation.
+
+This project is independent and is not affiliated with or endorsed by any of these institutions.
+
+## License
+
+Code: Apache-2.0 (see `LICENSE`). Data: CC-BY 4.0, Janelia FlyEM (see above).
