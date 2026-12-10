@@ -5,9 +5,9 @@ Last updated: 2026-12-10. Read this together with `CLAUDE.md` (the project brief
 
 ## Where we are
 
-**Milestone M0 (data access and circuit extraction): tasks 1–5 of 7 are done.**
+**Milestone M0 (data access and circuit extraction): tasks 1–6 of 7 are done.**
 The plan for tasks 3–7 was **approved by the owner on 2026-12-10**, including adding matplotlib
-and PyYAML at task 6. Task 6 is next, once the owner approves the sign rule proposed in task 5.
+and PyYAML at task 6. Task 7 (docs) is next.
 
 ## Done
 
@@ -163,7 +163,7 @@ in `connectome/nt.py`, with offline tests in `tests/test_nt.py`. Covers 1,413 pa
   *Drosophila* using conditional mutations of acetylcholine synthesis"; verified from its
   title and abstract and the citing paper only).
 
-#### Proposed sign rule (awaiting owner approval)
+#### Sign rule (approved by the owner on 2026-12-10)
 
 1. **NT label:** use `consensusNt`. No extra confidence cutoff, because `consensusNt` already
    marks low-confidence types `unclear`. Keep `celltypePredictedNtConfidence` on every edge so
@@ -189,10 +189,35 @@ in `connectome/nt.py`, with offline tests in `tests/test_nt.py`. Covers 1,413 pa
 Implementation goes in task 6, in `connectome/subgraph.py`, with the table as YAML config.
 It gets recorded in `docs/assumptions.md` at task 7.
 
+### Task 6: subgraph extraction (2026-12-10)
+
+Run with `uv run python scripts/extract_subgraph.py` (about 2 minutes), driven by
+`configs/escape_subgraph.yaml`. Re-plot the saved tables without querying with `--plot-only`.
+The code is in `connectome/subgraph.py` and `connectome/plot.py`, with offline tests on a toy
+graph in `tests/test_subgraph.py` and `tests/test_plot.py`. The design choices are in
+`docs/decisions/0002-subgraph-extraction.md`.
+
+Output goes to `data/processed/escape_subgraph/` (not committed): `nodes.parquet`,
+`edges.parquet`, `meta.json` (config, dataset, server version, query time, git commit,
+counts) and `subgraph.png`.
+
+- **Size:** 1,099 neurons of 332 cell types. That's 2 seeds, 810 inputs (hop 1), 117 outputs at
+  hop 1 and 233 motor/efferent neurons at hop 2. There are 23,561 chemical connections (444,769
+  synapses) and 4 literature electrical edges (GF_R→TTMn_R, GF_L→TTMn_L, GF_R→PSI_R, GF_L→PSI_L).
+- **Signs of chemical connections:** 16,593 are +1, 6,913 are −1 and 55 are 0. 973 of them
+  rest on an assumed mapping (mostly glutamate = −1).
+- **The plot** shows the strongest cell types per hop: LC4 and LPLC2 dominate the inputs.
+  Outputs reach the flight motor neurons through PSI (dashed electrical edge, then PSI→DLMn
+  c-f with 406 synapses) and through the GFCs, and reach the jump muscle through TTMn.
+- **Worth knowing:** PSI also sends 94 chemical synapses back to the GF. With the PSI
+  acetylcholine override, those are +1 (excitatory feedback). This follows directly from the
+  approved rule, but it is a consequence of an override, so keep an eye on it in M1.
+- **Hop 2 is filtered to motor and efferent neurons.** Unfiltered, it would add about 6,600
+  neurons (ADR 0002).
+
 ## In progress
 
-Nothing is half-written. Every change is committed. Waiting for the owner to approve the
-proposed sign rule (task 5) before starting task 6.
+Nothing is half-written. Every change is committed. Task 7 (docs) is next.
 
 ## Decisions made
 
@@ -203,7 +228,7 @@ proposed sign rule (task 5) before starting task 6.
 | Configs | **Plain YAML, not Hydra.** We'll revisit only if the M3 parameter sweeps need it. PyYAML gets added when the first config is written. | ADR 0001, CLAUDE.md §7 |
 | Caching | neuPrint results are saved as Parquet in `data/cache/<dataset>/<name>.parquet`, keyed by dataset so a version bump never serves stale results. Re-query with `--refresh` or by deleting the file. | `connectome/cache.py`, ADR 0001 |
 | CI | A minimal GitHub Actions workflow (ruff plus offline tests, no token) is **planned for the end of M0 and not written yet**. Network tests are deselected by default (`-m 'not network'`), so CI needs no secrets. | ADR 0001 |
-| Tooling | uv with Python 3.11 pinned. Runtime dependencies: neuprint-python, pandas and pyarrow. Dev dependencies: pytest and ruff. Others are added only when needed: matplotlib at task 6, torch at M1, navis or scipy only if used directly. Ruff line length is 100, and ruff skips `*.md`. | ADR 0001 |
+| Tooling | uv with Python 3.11 pinned. Runtime dependencies: neuprint-python, pandas and pyarrow. Dev dependencies: pytest and ruff. matplotlib and PyYAML were added at task 6. Others are added only when needed: torch at M1, navis or scipy only if used directly. Ruff line length is 100, and ruff skips `*.md`. | ADR 0001 |
 | Layout | src layout, package `drosophila`. No empty placeholder modules: `sim/` and `experiments/` don't exist yet. | ADR 0001 |
 
 ### Working agreement (from the owner)
@@ -214,7 +239,7 @@ proposed sign rule (task 5) before starting task 6.
 
 ## Open questions
 
-1. **Which neurotransmitter column sets the sign:** proposed in task 5 (`consensusNt`, no extra cutoff). Awaiting the owner's approval.
+1. ~~**Which neurotransmitter column sets the sign.**~~ **Decided 2026-12-10:** the task 5 sign rule (`consensusNt`, no extra cutoff), approved by the owner.
    Record the choice in `docs/assumptions.md` once it's approved.
 2. ~~**Minimum synapse count for the subgraph.**~~ **Decided 2026-12-10: 5 synapses per
    connection** (approved by the owner). See the task 3 table. Record it in `docs/assumptions.md`
@@ -227,12 +252,12 @@ proposed sign rule (task 5) before starting task 6.
 
 ## Next step
 
-This plan for M0 tasks 3–7 is approved. Do it one commit per step. Tasks 3, 4 and 5 are done.
+This plan for M0 tasks 3–7 is approved. Do it one commit per step. Tasks 3–6 are done.
 
 3. ~~**Inputs to DNp01:**~~ (done) fetch all upstream partners and rank them by synapse count, grouped by cell type and split by side. Confirm the exact LC4 and LPLC2 type strings by querying. Check that they rank near the top.
 4. ~~**Outputs of DNp01 in the nerve cord:**~~ (done) first check the actual brain-region names in the data, then use `superclass`/`class` to find motor-related targets. List the known targets that are missing because they connect through electrical synapses, with verified citations.
 5. ~~**Neurotransmitter fields:**~~ (done; the sign rule awaits approval) compare how the columns agree and how their confidence values are distributed. Propose the sign rule.
-6. **Subgraph extraction:** write `src/drosophila/connectome/subgraph.py`. It starts from DNp01 and follows connections upstream and downstream to a depth set in a config file, keeping only connections above a minimum synapse count. Each connection records its synapse count, sign and `source` (`connectome`, `literature` or `assumed`). Save the result to `data/processed/*.parquet` and plot it grouped by cell type. Add offline tests on a small made-up graph. **This adds matplotlib and PyYAML as dependencies** (approval needed).
+6. ~~**Subgraph extraction:**~~ (done) write `src/drosophila/connectome/subgraph.py`. It starts from DNp01 and follows connections upstream and downstream to a depth set in a config file, keeping only connections above a minimum synapse count. Each connection records its synapse count, sign and `source` (`connectome`, `literature` or `assumed`). Save the result to `data/processed/*.parquet` and plot it grouped by cell type. Add offline tests on a small made-up graph. **This adds matplotlib and PyYAML as dependencies** (approval needed).
 7. **Docs:** write `docs/assumptions.md` and start `docs/validation_targets.md`. Any citation that can't be verified is marked unverified.
 
 Then: `scripts/download_data.py` (open question 3), and finally the GitHub Actions CI workflow, which closes M0.

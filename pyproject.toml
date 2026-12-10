@@ -6,9 +6,11 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11,<3.12"
 dependencies = [
+    "matplotlib>=3.11.2",
     "neuprint-python",
     "pandas",
     "pyarrow",
+    "pyyaml>=6.0.4",
 ]
 
 [dependency-groups]

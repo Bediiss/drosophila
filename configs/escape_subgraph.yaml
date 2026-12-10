@@ -1,0 +1,61 @@
+# Escape-circuit subgraph around the Giant Fiber (DNp01). M0 task 6.
+# Used by: uv run python scripts/extract_subgraph.py configs/escape_subgraph.yaml
+
+dataset: "male-cns:v1.0"
+seed_types: [DNp01]
+
+# A connection counts only if it has at least this many synapses (approved 2026-12-10).
+min_synapses: 5
+
+# Hops followed from the seeds. Hop 1 is the seeds' direct partners.
+upstream_depth: 1
+downstream_depth: 2
+# Hops beyond the first keep only neurons of these superclasses. Unfiltered, hop 2
+# downstream adds ~6,600 neurons, mostly generic VNC interneurons. Empty list = no filter.
+upstream_superclasses_beyond_hop1: []
+downstream_superclasses_beyond_hop1: [vnc_motor, vnc_efferent]
+
+# Sign rule (approved 2026-12-10; see docs/STATUS.md, task 5).
+signs:
+  label_column: consensusNt
+  confidence_column: celltypePredictedNtConfidence  # kept on edges, not used as a cutoff
+  nt_sign:
+    acetylcholine: {sign: 1, basis: connectome}
+    gaba: {sign: -1, basis: connectome}
+    glutamate: {sign: -1, basis: assumed}   # GluClα; context-dependent in the fly CNS
+    histamine: {sign: -1, basis: assumed}   # histamine-gated chloride channels
+    dopamine: {sign: 0, basis: assumed}     # neuromodulator, left out of fast dynamics
+    octopamine: {sign: 0, basis: assumed}
+    serotonin: {sign: 0, basis: assumed}
+    unclear: {sign: 0, basis: assumed}
+  default: {sign: 0, basis: assumed}         # any NT label not listed, or missing
+  nt_overrides:
+    - type: PSI
+      nt: acetylcholine
+      citation: >-
+        Allen MJ, Murphey RK (2007) Eur J Neurosci, PMC1974813 (PSI drives DLMns through
+        cholinergic synapses); Gorczyca M, Hall JC (1984) J Neurogenet.
+
+# Electrical synapses missing from the EM connectome. Each becomes one edge per paired
+# neuron, with kind=electrical, source=literature. Endpoints are always included in the
+# subgraph, whatever min_synapses says.
+# pairing: same_side pairs pre and post neurons whose instance names end in the same _L/_R.
+literature_edges:
+  - pre_type: DNp01
+    post_type: TTMn
+    kind: electrical
+    pairing: same_side   # matches the data: GF_R->TTMn_R 70 syn, GF_L->TTMn_L 20 syn
+    citation: >-
+      Blagburn JM et al. (1999) J Comp Neurol 404:449-458; Allen MJ, Murphey RK (2007)
+      Eur J Neurosci, PMC1974813; Phelan P et al. (2008) Curr Biol 18:1955-1960.
+  - pre_type: DNp01
+    post_type: PSI
+    kind: electrical
+    pairing: same_side   # ASSUMED: chemical data is ambiguous (3/2/9/2 synapses)
+    citation: >-
+      Blagburn JM et al. (1999) J Comp Neurol 404:449-458; Tanouye MA, Wyman RJ (1980)
+      J Neurophysiol 44:405-421.
+  # GF <-> GFC1-4 (Kennedy & Broadie 2018) left out until the dataset's GFC types are
+  # confirmed to be the same cells. See docs/STATUS.md, task 4.
+
+output_dir: data/processed/escape_subgraph
