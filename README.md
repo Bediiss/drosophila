@@ -5,8 +5,8 @@ model grounded in real synaptic connectivity from the Janelia **MaleCNS v1.0** c
 
 The first target circuit is looming stimulus → LC4 / LPLC2 → Giant Fiber (DNp01) → escape.
 
-Status: **M0** (data access and circuit extraction). Circuit extraction works; nothing is
-simulated yet. See `docs/STATUS.md` for progress, `docs/assumptions.md` for every modelling
+Status: **M0 complete** (data access and circuit extraction). Nothing is simulated yet; M1
+(baseline simulator) is next. See `docs/STATUS.md` for progress, `docs/assumptions.md` for every modelling
 assumption, and `docs/validation_targets.md` for the published results the model must match.
 
 ## Setup

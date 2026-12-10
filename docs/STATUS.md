@@ -5,9 +5,16 @@ Last updated: 2026-12-10. Read this together with `CLAUDE.md` (the project brief
 
 ## Where we are
 
-**Milestone M0 (data access and circuit extraction): tasks 1–7 of 7 are done.**
-The plan for tasks 3–7 was **approved by the owner on 2026-12-10**, including adding matplotlib
-and PyYAML at task 6. The bulk download is done. Left before M0 is done: the CI workflow.
+**Milestone M0 (data access and circuit extraction) is complete** (2026-12-10). Every item in
+its "done when" is met:
+
+- Bulk data downloaded via script: `scripts/download_data.py`, pinned and MD5-verified.
+- DNp01 inputs queried.
+- LC4 and LPLC2 confirmed as the #1 and #2 inputs.
+- The escape subgraph extracted to Parquet and plotted.
+
+CI runs ruff and the offline tests. **M1 (baseline simulator) has not started.** It needs a
+plan approved by the owner first (CLAUDE.md §9).
 
 ## Done
 
@@ -260,9 +267,18 @@ with tests in `tests/test_download.py`.
   say. The status breakdown suggests "traced-only" keeps Traced bodies, but that's untested.
   We don't need either file: the full table plus annotations can reproduce any filter.
 
+### CI (2026-12-10)
+
+`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests. It uses
+`actions/checkout@v7` and `astral-sh/setup-uv@v10` (the latest releases on 2026-12-10), then
+runs `uv sync --locked`, `ruff check`, `ruff format --check` and `pytest` (offline: `network`
+tests are deselected by default). No secrets, no data. The steps were checked locally on a
+fresh clone with no `data/` and no token: 43 passed. **It has not run on GitHub yet**, because
+the repo has no remote.
+
 ## In progress
 
-Nothing is half-written. Every change is committed. Next: the GitHub Actions CI workflow, which closes M0.
+Nothing is half-written. Every change is committed. M0 is complete. Next: propose the M1 plan.
 
 ## Decisions made
 
@@ -272,7 +288,7 @@ Nothing is half-written. Every change is committed. Next: the GitHub Actions CI 
 | Token route | The token is read **only** from the environment variable `NEUPRINT_APPLICATION_CREDENTIALS`, set as a Windows *User* variable. No `.env` loader is used. A missing token raises `MissingTokenError` with setup instructions. The token never goes in the repo. | `neuprint_client.py`, ADR 0001 |
 | Configs | **Plain YAML, not Hydra.** We'll revisit only if the M3 parameter sweeps need it. PyYAML gets added when the first config is written. | ADR 0001, CLAUDE.md §7 |
 | Caching | neuPrint results are saved as Parquet in `data/cache/<dataset>/<name>.parquet`, keyed by dataset so a version bump never serves stale results. Re-query with `--refresh` or by deleting the file. | `connectome/cache.py`, ADR 0001 |
-| CI | A minimal GitHub Actions workflow (ruff plus offline tests, no token) is **planned for the end of M0 and not written yet**. Network tests are deselected by default (`-m 'not network'`), so CI needs no secrets. | ADR 0001 |
+| CI | A minimal GitHub Actions workflow (ruff lint and format, offline tests, no token), **written 2026-12-10**. Network tests are deselected by default (`-m 'not network'`), so CI needs no secrets. | `.github/workflows/ci.yml`, ADR 0001 |
 | Tooling | uv with Python 3.11 pinned. Runtime dependencies: neuprint-python, pandas and pyarrow. Dev dependencies: pytest and ruff. matplotlib and PyYAML were added at task 6. Others are added only when needed: torch at M1, navis or scipy only if used directly. Ruff line length is 100, and ruff skips `*.md`. | ADR 0001 |
 | Layout | src layout, package `drosophila`. No empty placeholder modules: `sim/` and `experiments/` don't exist yet. | ADR 0001 |
 
@@ -304,4 +320,6 @@ This plan for M0 tasks 3–7 is approved. Do it one commit per step. Tasks 3–7
 6. ~~**Subgraph extraction:**~~ (done) write `src/drosophila/connectome/subgraph.py`. It starts from DNp01 and follows connections upstream and downstream to a depth set in a config file, keeping only connections above a minimum synapse count. Each connection records its synapse count, sign and `source` (`connectome`, `literature` or `assumed`). Save the result to `data/processed/*.parquet` and plot it grouped by cell type. Add offline tests on a small made-up graph. **This adds matplotlib and PyYAML as dependencies** (approval needed).
 7. ~~**Docs:**~~ (done) write `docs/assumptions.md` and start `docs/validation_targets.md`. Any citation that can't be verified is marked unverified.
 
-Then: ~~`scripts/download_data.py`~~ (done), and finally the GitHub Actions CI workflow, which closes M0.
+Then: ~~`scripts/download_data.py`~~ (done), ~~the GitHub Actions CI workflow~~ (done). **M0 is complete.**
+
+**Next: propose a plan for M1** (reproduce one Shiu et al. 2024 result, then our PyTorch LIF on the M0 subgraph with unit tests). Wait for the owner's approval before writing code. The encoder numbers marked TODO in `docs/validation_targets.md` are needed before M2, not M1.
