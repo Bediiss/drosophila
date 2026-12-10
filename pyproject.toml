@@ -11,6 +11,7 @@ dependencies = [
     "pandas",
     "pyarrow",
     "pyyaml>=6.0.4",
+    "torch",
 ]
 
 [dependency-groups]
@@ -18,6 +19,24 @@ dev = [
     "pytest",
     "ruff",
 ]
+# Brian2 runs Shiu et al.'s original model as the M1 reference. Not installed by default or
+# in CI: uv sync --group reference
+reference = [
+    # 2.9.x is the last Brian2 for Python 3.11 (2.10 needs 3.12). It calls ndarray.ptp,
+    # which NumPy 2.4 removed, hence the cap. uv locks all groups together, so the cap
+    # also applies to the main environment.
+    "brian2>=2.9,<2.10",
+    "numpy<2.4",
+]
+
+# CPU-only PyTorch on every platform (the default Linux wheel bundles CUDA, ~2 GB).
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
 
 [build-system]
 requires = ["hatchling"]
