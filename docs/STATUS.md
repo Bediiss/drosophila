@@ -7,7 +7,7 @@ Last updated: 2026-12-10. Read this together with `CLAUDE.md` (the project brief
 
 **Milestone M0 (data access and circuit extraction): tasks 1–7 of 7 are done.**
 The plan for tasks 3–7 was **approved by the owner on 2026-12-10**, including adding matplotlib
-and PyYAML at task 6. Left before M0 is done: `scripts/download_data.py` and the CI workflow.
+and PyYAML at task 6. The bulk download is done. Left before M0 is done: the CI workflow.
 
 ## Done
 
@@ -229,9 +229,40 @@ counts) and `subgraph.png`.
     numbers are marked **TODO before M2**, since the synthetic encoder needs them.
 - The README now points to the docs and the M0 scripts.
 
+### Bulk data download (2026-12-10)
+
+`scripts/download_data.py` downloads the files listed in `configs/male-cns-v1.0-manifest.json`
+to `data/raw/male-cns-v1.0/` (gitignored). The manifest pins each file's GCS **generation**
+and records its size and MD5 from the bucket listing. A download is written to `.part`, checked
+for size and MD5, then renamed, so a corrupt file never looks valid. Valid files are skipped
+on re-runs. Standard library only, no new dependencies. The code is in `connectome/download.py`,
+with tests in `tests/test_download.py`.
+
+- **Groups:** `core` (default, 1.89 GB: body annotations, body neurotransmitters, body
+  stats, full connection weights), `weights-variants` (1.0 GB, not downloaded) and `synapses`
+  (28 GB, not downloaded).
+- **Core downloaded and MD5-verified** on 2026-12-10, at about 5 MB/s.
+- **Schemas:** the weights table has 151.9M rows (`body_pre`, `body_post`, `weight`).
+  Annotations have 211,577 bodies, with columns matching neuPrint's (`type`, `instance`,
+  `superclass`, `status`, …). Neurotransmitters use snake_case (`consensus_nt`,
+  `celltype_predicted_nt`, …).
+- **`scripts/check_bulk.py`** compares bulk against our neuPrint results for the GF. They
+  **agree exactly**:
+  - Total input: GF_R 18,582 and GF_L 24,896 in both.
+  - All 1,465 input and 655 output connections with Neurons match one to one, with equal weights.
+  - Partner `type` and `consensusNt` match 100%.
+  - Bulk weights cover all segments, unnamed fragments included.
+- **GF input by partner status (bulk):** Traced 84.5%, not annotated (fragments) 13.5%,
+  **Glia 1.2% (515 synapses)**, Unimportant 0.6%, Orphan 0.2%. Synapses "from glia" are likely
+  segmentation or synapse-detection artefacts. They are excluded anyway, because we keep
+  only Neurons.
+- **Still unknown:** what "-significant-only" and "-traced-only" mean. The download page doesn't
+  say. The status breakdown suggests "traced-only" keeps Traced bodies, but that's untested.
+  We don't need either file: the full table plus annotations can reproduce any filter.
+
 ## In progress
 
-Nothing is half-written. Every change is committed. Next: `scripts/download_data.py` (open question 3), then the CI workflow.
+Nothing is half-written. Every change is committed. Next: the GitHub Actions CI workflow, which closes M0.
 
 ## Decisions made
 
@@ -258,8 +289,7 @@ Nothing is half-written. Every change is committed. Next: `scripts/download_data
 2. ~~**Minimum synapse count for the subgraph.**~~ **Decided 2026-12-10: 5 synapses per
    connection** (approved by the owner). See the task 3 table. Record it in `docs/assumptions.md`
    at task 7.
-3. **Bulk download.** M0's "done when" requires `scripts/download_data.py`, but it isn't in
-   the CLAUDE.md §10 task list. Check the file sizes in `gs://flyem-male-cns/v1.0/connectome-data/flat-connectome/` before writing the script. Pin the dataset version and the checksums.
+3. ~~**Bulk download.**~~ **Done 2026-12-10.** See "Bulk data download" above.
 4. **FlyGym on Windows (M4).** This hasn't been verified, and the fallback is WSL2. Decide at the start of M4. It doesn't block M0–M3.
 5. **Gap-junction partners of the Giant Fiber.** These are missing from the connectome data.
    Each one has to be verified against the literature, with a citation, before being added as a `literature` edge.
@@ -274,4 +304,4 @@ This plan for M0 tasks 3–7 is approved. Do it one commit per step. Tasks 3–7
 6. ~~**Subgraph extraction:**~~ (done) write `src/drosophila/connectome/subgraph.py`. It starts from DNp01 and follows connections upstream and downstream to a depth set in a config file, keeping only connections above a minimum synapse count. Each connection records its synapse count, sign and `source` (`connectome`, `literature` or `assumed`). Save the result to `data/processed/*.parquet` and plot it grouped by cell type. Add offline tests on a small made-up graph. **This adds matplotlib and PyYAML as dependencies** (approval needed).
 7. ~~**Docs:**~~ (done) write `docs/assumptions.md` and start `docs/validation_targets.md`. Any citation that can't be verified is marked unverified.
 
-Then: `scripts/download_data.py` (open question 3), and finally the GitHub Actions CI workflow, which closes M0.
+Then: ~~`scripts/download_data.py`~~ (done), and finally the GitHub Actions CI workflow, which closes M0.

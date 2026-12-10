@@ -27,6 +27,14 @@ uv run python scripts/check_neuprint.py   # verify access, fetch DNp01 (cached i
 uv run pytest -m network                   # integration tests (need the token)
 ```
 
+Bulk data (pinned file versions, MD5-verified; files go to `data/raw/`, never committed):
+
+```bash
+uv run python scripts/download_data.py --dry-run   # list files and sizes
+uv run python scripts/download_data.py             # core group, ~1.9 GB
+uv run python scripts/check_bulk.py                # bulk files vs neuPrint, for the Giant Fiber
+```
+
 M0 circuit analysis (each script caches its queries in `data/cache/`):
 
 ```bash

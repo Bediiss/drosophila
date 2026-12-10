@@ -1,0 +1,108 @@
+{
+  "dataset": "male-cns:v1.0",
+  "bucket": "flyem-male-cns",
+  "source": "https://male-cns.janelia.org/download/",
+  "license": "CC-BY 4.0, Janelia FlyEM",
+  "listed_utc": "2026-12-10",
+  "files": [
+    {
+      "name": "body-annotations-male-cns-v1.0-minconf-0.5.feather",
+      "object": "v1.0/connectome-data/flat-connectome/body-annotations-male-cns-v1.0-minconf-0.5.feather",
+      "group": "core",
+      "size": 14483314,
+      "md5_base64": "UKdxh3DFciDxYLpPQxq4ng==",
+      "generation": "1780494878811468",
+      "updated": "2026-06-03T13:54:38.876Z"
+    },
+    {
+      "name": "body-neurotransmitters-male-cns-v1.0.feather",
+      "object": "v1.0/connectome-data/flat-connectome/body-neurotransmitters-male-cns-v1.0.feather",
+      "group": "core",
+      "size": 43282834,
+      "md5_base64": "PYQrEv5cSe763lKNfdJKHw==",
+      "generation": "1780894899156750",
+      "updated": "2026-06-08T05:01:39.227Z"
+    },
+    {
+      "name": "body-stats-male-cns-v1.0-minconf-0.5.feather",
+      "object": "v1.0/connectome-data/flat-connectome/body-stats-male-cns-v1.0-minconf-0.5.feather",
+      "group": "core",
+      "size": 778062826,
+      "md5_base64": "QEwzScKFgBSOFoFeuZ84Kg==",
+      "generation": "1780494888472305",
+      "updated": "2026-06-03T13:54:48.544Z"
+    },
+    {
+      "name": "connectome-weights-male-cns-v1.0-minconf-0.5-significant-only.feather",
+      "object": "v1.0/connectome-data/flat-connectome/connectome-weights-male-cns-v1.0-minconf-0.5-significant-only.feather",
+      "group": "weights-variants",
+      "size": 502169298,
+      "md5_base64": "CfL4M/cWGkatM81vnJBy9g==",
+      "generation": "1780494884449936",
+      "updated": "2026-06-03T13:54:44.523Z"
+    },
+    {
+      "name": "connectome-weights-male-cns-v1.0-minconf-0.5-traced-only.feather",
+      "object": "v1.0/connectome-data/flat-connectome/connectome-weights-male-cns-v1.0-minconf-0.5-traced-only.feather",
+      "group": "weights-variants",
+      "size": 508025642,
+      "md5_base64": "ZgHUrQr6mf0D6wh5Ze8kIw==",
+      "generation": "1780494884279095",
+      "updated": "2026-06-03T13:54:44.346Z"
+    },
+    {
+      "name": "connectome-weights-male-cns-v1.0-minconf-0.5.feather",
+      "object": "v1.0/connectome-data/flat-connectome/connectome-weights-male-cns-v1.0-minconf-0.5.feather",
+      "group": "core",
+      "size": 1051241946,
+      "md5_base64": "8w6dzKJc/QIb8eez2XVZng==",
+      "generation": "1780494887545976",
+      "updated": "2026-06-03T13:54:47.629Z"
+    },
+    {
+      "name": "syn-partners-male-cns-v1.0-minconf-0.5-significant-only.feather",
+      "object": "v1.0/connectome-data/flat-connectome/syn-partners-male-cns-v1.0-minconf-0.5-significant-only.feather",
+      "group": "synapses",
+      "size": 2965702122,
+      "md5_base64": "pbz0bYqLglq4yjJzxHeV4w==",
+      "generation": "1780494917774871",
+      "updated": "2026-06-03T13:55:17.873Z"
+    },
+    {
+      "name": "syn-partners-male-cns-v1.0-minconf-0.5-traced-only.feather",
+      "object": "v1.0/connectome-data/flat-connectome/syn-partners-male-cns-v1.0-minconf-0.5-traced-only.feather",
+      "group": "synapses",
+      "size": 2965367002,
+      "md5_base64": "9bwcXONKAbaJVkFLUw7dqA==",
+      "generation": "1780494912394119",
+      "updated": "2026-06-03T13:55:12.477Z"
+    },
+    {
+      "name": "syn-partners-male-cns-v1.0-minconf-0.5.feather",
+      "object": "v1.0/connectome-data/flat-connectome/syn-partners-male-cns-v1.0-minconf-0.5.feather",
+      "group": "synapses",
+      "size": 6777179098,
+      "md5_base64": "WO/PcS+MTU3l8q1R6X3vdg==",
+      "generation": "1780494942562468",
+      "updated": "2026-06-03T13:55:42.664Z"
+    },
+    {
+      "name": "syn-points-male-cns-v1.0-minconf-0.5.feather",
+      "object": "v1.0/connectome-data/flat-connectome/syn-points-male-cns-v1.0-minconf-0.5.feather",
+      "group": "synapses",
+      "size": 13061489098,
+      "md5_base64": "xp0IdY3gdYIDXMiENXRJOg==",
+      "generation": "1780494991007477",
+      "updated": "2026-06-03T13:56:31.123Z"
+    },
+    {
+      "name": "tbar-neurotransmitters-male-cns-v1.0.feather",
+      "object": "v1.0/connectome-data/flat-connectome/tbar-neurotransmitters-male-cns-v1.0.feather",
+      "group": "synapses",
+      "size": 2651680218,
+      "md5_base64": "UbAsEWkGYq7e8o+G05T/DQ==",
+      "generation": "1780894927871192",
+      "updated": "2026-06-08T05:02:07.977Z"
+    }
+  ]
+}

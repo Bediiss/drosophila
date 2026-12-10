@@ -17,6 +17,7 @@ Last updated 2026-12-10 (end of M0 task 6). The approval dates are the owner's.
 | A2 | Only proofread **Neurons** are modelled. Unnamed fragments ("Segments") are dropped. They carry 14% of GF_R's and 17% of GF_L's input synapses. | measured (task 3) | `NeuprintSource` |
 | A3 | Cell identities are the dataset's `type` strings, which we confirm by query, never assume. Lookalike names (`LC40`, `LPLC4`, …) are different types. | measured | `scripts/dnp01_*.py` |
 | A4 | A connection's weight is its **synapse count** (neuPrint `weight` = postsynaptic sites). A global scale factor gets fitted in M1. | assumed (CLAUDE.md §3.4) | `edges.parquet` |
+| A5 | The bulk flat files (`data/raw/male-cns-v1.0/`, generation-pinned) and neuPrint give identical connection weights, types and `consensusNt`. Checked for every Giant Fiber connection on 2026-12-10 (`scripts/check_bulk.py`). Either source can be used. | measured | `configs/male-cns-v1.0-manifest.json` |
 
 ## B. Which connections are kept
 
