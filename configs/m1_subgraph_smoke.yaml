@@ -1,0 +1,28 @@
+# M1 smoke run: our LIF (Shiu et al. 2024 parameters) on the M0 escape subgraph.
+# Purpose: show the pipeline runs end to end and is deterministic. NOT a model of escape:
+# the stimulus is a stand-in (Poisson drive), electrical synapses are off, nothing is tuned.
+# Usage: uv run python scripts/run_subgraph_sim.py configs/m1_subgraph_smoke.yaml
+
+subgraph_dir: data/processed/escape_subgraph   # from scripts/extract_subgraph.py
+seed: 0
+trials: 30
+duration_ms: 1000
+
+# Stand-in stimulus: every neuron of these types gets Poisson kicks (as Shiu's PoissonInput),
+# so each fires at roughly the given rate. The real looming encoder comes in M2.
+stimulus:
+  types: [LC4, LPLC2]
+  rates_hz: [0, 20, 50, 100]
+
+# Electrical synapses: off by default, uncalibrated until M2 (owner condition, M1).
+gap_coupling: null
+
+perturbations:
+  - name: control
+    silence_types: []
+  - name: silence_GF
+    silence_types: [DNp01]
+
+record_types: [DNp01, TTMn, PSI, "DLMn a, b", "DLMn c-f", GFC2, GFC3, GFC4, LC4, LPLC2]
+
+output_dir: data/runs/m1_subgraph_smoke
