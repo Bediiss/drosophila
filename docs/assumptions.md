@@ -47,8 +47,9 @@ Last updated 2026-12-10 (end of M0 task 6). The approval dates are the owner's.
 | D1 | GF → TTMn is a mixed synapse (gap junctions plus acetylcholine). An electrical edge links each GF to the TTMn on its own side. | literature: Blagburn et al. 1999; Allen & Murphey 2007; Phelan et al. 2008. Pairing measured (R→R 70 synapses, L→L 20) | `literature_edges` |
 | D2 | GF → PSI is mixed (electrical plus chemical). Each GF is paired with the PSI on its own side. | literature: Blagburn et al. 1999; Tanouye & Wyman 1980. **Pairing assumed:** the chemical counts (3, 2, 9, 2) don't decide it. | `literature_edges` |
 | D3 | GF ↔ GFC1–4 coupling (Kennedy & Broadie 2018) is **left out** until it's confirmed that the dataset's `GFC1`–`GFC4` are the same cells. | — | config comment |
-| D4 | Electrical edges have no weight or sign in M0. Their conductance (and rectification, Phelan et al. 2008) becomes a model parameter in M1. | assumed | `edges.parquet` |
+| D4 | Electrical edges have no weight or sign. In the simulator (M1) they are symmetric couplings of strength k, **off by default and uncalibrated until M2**. Rectification (Phelan et al. 2008) is not modelled. Only `source: literature` edges with a citation are accepted. | assumed | `sim/network.py`, ADR 0003 |
 | D5 | Endpoints of electrical edges are always in the subgraph, whatever the synapse threshold. | assumed | ADR 0002 |
+| D6 | The **chemical** part of these mixed synapses is in the connectome: **GF→TTMn = 90 synapses** (GF_R→TTMn_R 70, GF_L→TTMn_L 20) and **GF→PSI = 16 synapses** (3, 2, 9 and 2 over the four GF/PSI pairs; only GF_L→PSI_L passes the ≥5 threshold). With gap junctions off, these are the GF's only drive onto TTMn and PSI, so the model underestimates it. | measured (MaleCNS v1.0, task 4; recorded at the owner's request, M1) | `scripts/dnp01_outputs.py` |
 
 ## E. Known issues in the data
 
@@ -57,6 +58,16 @@ Last updated 2026-12-10 (end of M0 task 6). The approval dates are the owner's.
   only 20. `DNp11` gets GF input only from GF_L. Unresolved whether this is biology or
   uneven proofreading.
 - `class` is almost always empty in this dataset. Use `superclass` and `subclass`.
+
+## F. Simulator (M1; ADR 0003)
+
+| # | Assumption | Basis | Where |
+|---|---|---|---|
+| F1 | Neuron model and constants are Shiu et al. 2024's: v_rest = v_reset = −52 mV, v_th = −45 mV, τ_m = 20 ms, τ_syn = 5 ms, refractory 2.2 ms, delay 1.8 ms, w_syn = 0.275 mV per synapse, dt = 0.1 ms. | literature (their `model.py` at 91bdd1e, which cites the sources for each constant) | `sim/lif.py` `LIFParams` |
+| F2 | **Input that arrives while a neuron is refractory is lost**, not stored. This reproduces Brian2's behaviour in the reference model (conditional writes on `unless refractory` variables). It is a simulator detail, not a stated modelling choice. Revisit in M2. | assumed (matches reference) | `sim/lif.py`, ADR 0003 |
+| F3 | Stimulated ("Poisson") neurons have no refractory period, and each input event adds 68.75 mV straight to v, so it usually fires the neuron on the next step. | literature (reference model) | `LIFNetwork.run` |
+| F4 | Silencing a neuron removes its synaptic output. The neuron itself keeps spiking. | literature (reference model) | `LIFNetwork.run(silenced=…)` |
+| F5 | Electrical synapses are a symmetric coupling k, **off by default and uncalibrated until M2** (see D4). | assumed | `sim/network.py` |
 
 ## References
 

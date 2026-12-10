@@ -143,3 +143,25 @@ def test_decay_constants():
     assert a_m == pytest.approx(math.exp(-0.1 / 20))
     assert a_s == pytest.approx(math.exp(-0.1 / 5))
     assert c > 0
+
+
+def test_input_to_refractory_neuron_is_dropped():
+    """Mirrors Brian2's conditional write on "(unless refractory)" variables: neurons 0 and 3
+    spike at step 0; 0 drives 1 hard (1 spikes at step 36); 3 drives 2 (2 spikes at step 36);
+    2's 3 mV input reaches 1 at step 54, while 1 is refractory, and must be lost."""
+    w = csr(4, [(0, 1, 100.0), (3, 2, 100.0), (2, 1, 3.0)])
+    v0 = torch.tensor([[-40.0, P.v_0, P.v_0, -40.0]], dtype=torch.float64)
+    net = LIFNetwork(w)
+    res, _ = net.run(80, v_init=v0)
+    spikes = sorted(zip(res.step.tolist(), res.neuron.tolist(), strict=True))
+    assert spikes == [(0, 0), (0, 3), (36, 1), (36, 2)]  # same as Brian2 2.9.0
+
+    # g of neuron 1 is not recorded directly; check via v: after the refractory period
+    # (step 58) v must stay at rest, because the 3 mV input was dropped.
+    _, rec = net.run(120, v_init=v0, record_v=[1])
+    assert torch.all(rec[58:, 0, 0] == P.v_rst)
+
+    # Control: without the 0 -> 1 drive, neuron 1 is not refractory and does get the input.
+    w2 = csr(4, [(0, 1, 1.0), (3, 2, 100.0), (2, 1, 3.0)])
+    _, rec2 = LIFNetwork(w2).run(120, v_init=v0, record_v=[1])
+    assert rec2[60:, 0, 0].max() > P.v_0 + 0.1

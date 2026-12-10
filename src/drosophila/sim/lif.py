@@ -8,6 +8,10 @@ Per step (same order as Brian2 in the reference model):
   3. deliver synaptic input scheduled for this step (spikes from `delay_steps` ago): g += w
   4. Poisson input: v += poisson_weight for each event
   5. reset spiking neurons: v = v_rst, g = 0
+
+Input arriving at a refractory neuron (including one that spikes this step) is dropped, not
+stored: in Brian2, variables marked "(unless refractory)" get a conditional write on
+not_refractory, which also blocks synaptic and Poisson updates (ADR 0003).
 """
 
 from __future__ import annotations
@@ -184,18 +188,22 @@ class LIFNetwork:
             v = torch.where(free, v_new, v)
             g = torch.where(free, g_new, g)
 
-            # 2. threshold
+            # 2. threshold. Neurons that spike become refractory now (Brian2 sets
+            #    not_refractory = False in the thresholder).
             spiking = (v > p.v_th) & free
+            writable = (free & ~spiking).to(self.dtype)
 
-            # 3. deliver input scheduled for this step, then clear the slot
+            # 3. deliver input scheduled for this step, then clear the slot. Input to a
+            #    refractory neuron is dropped: Brian2 makes every write to an
+            #    "(unless refractory)" variable conditional on not_refractory.
             slot = step % d
-            g += ring[slot].view(b, n)
+            g += ring[slot].view(b, n) * writable
             ring[slot].zero_()
 
-            # 4. Poisson kicks to v
+            # 4. Poisson kicks to v (also dropped while the target is refractory)
             if len(targets) and p_event > 0:
                 hits = torch.rand((b, len(targets)), generator=gen, dtype=self.dtype) < p_event
-                v[:, targets] += hits.to(self.dtype) * p.poisson_weight
+                v[:, targets] += hits.to(self.dtype) * p.poisson_weight * writable[:, targets]
 
             # 5. reset, record, and schedule outgoing input for step + d (same slot)
             idx = spiking.nonzero(as_tuple=False)
