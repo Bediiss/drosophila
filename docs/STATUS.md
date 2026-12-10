@@ -5,9 +5,9 @@ Last updated: 2026-12-10. Read this together with `CLAUDE.md` (the project brief
 
 ## Where we are
 
-**Milestone M0 (data access and circuit extraction): tasks 1–6 of 7 are done.**
+**Milestone M0 (data access and circuit extraction): tasks 1–7 of 7 are done.**
 The plan for tasks 3–7 was **approved by the owner on 2026-12-10**, including adding matplotlib
-and PyYAML at task 6. Task 7 (docs) is next.
+and PyYAML at task 6. Left before M0 is done: `scripts/download_data.py` and the CI workflow.
 
 ## Done
 
@@ -215,9 +215,23 @@ counts) and `subgraph.png`.
 - **Hop 2 is filtered to motor and efferent neurons.** Unfiltered, it would add about 6,600
   neurons (ADR 0002).
 
+### Task 7: docs (2026-12-10)
+
+- `docs/assumptions.md` lists every modelling assumption. Each is tagged measured,
+  literature or assumed, with where it lives in code or config.
+- `docs/validation_targets.md` covers the five papers:
+  - **von Reyn 2014:** read in full. Short mode 5.4 ms and long mode 13.2 ms, split at 7 ms.
+    GF silencing removes the short mode but not takeoff; neural delay to takeoff is 30.1 ms vs
+    45.7 ms.
+  - **Shiu 2024:** LIF parameters read verbatim from the authors' `model.py`: v_rest −52 mV,
+    v_th −45 mV, τ_m 20 ms, τ_syn 5 ms, refractory 2.2 ms, delay 1.8 ms, w_syn 0.275 mV.
+  - **von Reyn 2017, Ache 2019 and Klapoetke 2017:** abstract-level only. Their response-curve
+    numbers are marked **TODO before M2**, since the synthetic encoder needs them.
+- The README now points to the docs and the M0 scripts.
+
 ## In progress
 
-Nothing is half-written. Every change is committed. Task 7 (docs) is next.
+Nothing is half-written. Every change is committed. Next: `scripts/download_data.py` (open question 3), then the CI workflow.
 
 ## Decisions made
 
@@ -252,12 +266,12 @@ Nothing is half-written. Every change is committed. Task 7 (docs) is next.
 
 ## Next step
 
-This plan for M0 tasks 3–7 is approved. Do it one commit per step. Tasks 3–6 are done.
+This plan for M0 tasks 3–7 is approved. Do it one commit per step. Tasks 3–7 are done.
 
 3. ~~**Inputs to DNp01:**~~ (done) fetch all upstream partners and rank them by synapse count, grouped by cell type and split by side. Confirm the exact LC4 and LPLC2 type strings by querying. Check that they rank near the top.
 4. ~~**Outputs of DNp01 in the nerve cord:**~~ (done) first check the actual brain-region names in the data, then use `superclass`/`class` to find motor-related targets. List the known targets that are missing because they connect through electrical synapses, with verified citations.
 5. ~~**Neurotransmitter fields:**~~ (done; the sign rule awaits approval) compare how the columns agree and how their confidence values are distributed. Propose the sign rule.
 6. ~~**Subgraph extraction:**~~ (done) write `src/drosophila/connectome/subgraph.py`. It starts from DNp01 and follows connections upstream and downstream to a depth set in a config file, keeping only connections above a minimum synapse count. Each connection records its synapse count, sign and `source` (`connectome`, `literature` or `assumed`). Save the result to `data/processed/*.parquet` and plot it grouped by cell type. Add offline tests on a small made-up graph. **This adds matplotlib and PyYAML as dependencies** (approval needed).
-7. **Docs:** write `docs/assumptions.md` and start `docs/validation_targets.md`. Any citation that can't be verified is marked unverified.
+7. ~~**Docs:**~~ (done) write `docs/assumptions.md` and start `docs/validation_targets.md`. Any citation that can't be verified is marked unverified.
 
 Then: `scripts/download_data.py` (open question 3), and finally the GitHub Actions CI workflow, which closes M0.

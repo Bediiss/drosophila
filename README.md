@@ -5,7 +5,9 @@ model grounded in real synaptic connectivity from the Janelia **MaleCNS v1.0** c
 
 The first target circuit is looming stimulus → LC4 / LPLC2 → Giant Fiber (DNp01) → escape.
 
-Status: **M0** (data access and circuit extraction). Nothing is simulated yet.
+Status: **M0** (data access and circuit extraction). Circuit extraction works; nothing is
+simulated yet. See `docs/STATUS.md` for progress, `docs/assumptions.md` for every modelling
+assumption, and `docs/validation_targets.md` for the published results the model must match.
 
 ## Setup
 
@@ -25,6 +27,15 @@ uv run python scripts/check_neuprint.py   # verify access, fetch DNp01 (cached i
 uv run pytest -m network                   # integration tests (need the token)
 ```
 
+M0 circuit analysis (each script caches its queries in `data/cache/`):
+
+```bash
+uv run python scripts/dnp01_inputs.py       # Giant Fiber inputs ranked by cell type
+uv run python scripts/dnp01_outputs.py      # Giant Fiber outputs in the nerve cord
+uv run python scripts/dnp01_nt.py           # neurotransmitter columns compared
+uv run python scripts/extract_subgraph.py   # signed escape subgraph -> data/processed/
+```
+
 ## Scientific caveats
 
 1. **A connectome is structure, not an executable brain.** Dynamics, synaptic time constants,
@@ -33,7 +44,7 @@ uv run pytest -m network                   # integration tests (need the token)
    fiber pathway depends heavily on gap junctions; these are added from literature in a separate,
    clearly labeled layer.
 3. **Signs are predicted, not measured.** Excitatory/inhibitory sign comes from neurotransmitter
-   predictions.
+   predictions (`consensusNt`); glutamate = inhibitory is an assumption. See `docs/assumptions.md`.
 4. **Weights are synapse counts times a global scale.** An assumption, not ground truth.
 5. **One animal.** No individual variability; left/right symmetry is the only internal
    consistency check.
