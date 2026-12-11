@@ -150,8 +150,9 @@ def main() -> int:
                         vm_rows.append({**base, "t_rel_collision_ms": t_ms - loom.collision_ms,
                                         "gf_vm_mv": float(val)})  # fmt: skip
                 p = response_probability(fs)
+                t_first = np.nanmean(fs - loom.collision_ms) if p > 0 else float("nan")
                 print(f"{vname:22s} {pert['name']:14s} r/v {rv:4.0f}: P(GF) {p:.2f}  "
-                      f"GF first spike {np.nanmean(fs - loom.collision_ms):7.1f} ms re coll.",
+                      f"GF first spike {t_first:7.1f} ms re coll.",
                       flush=True)  # fmt: skip
 
     df = pd.DataFrame(rows)
@@ -200,6 +201,18 @@ def main() -> int:
                    for m in motor},
             }  # fmt: skip
     summary["effects_vs_control"] = eff
+
+    # GF Vm with GF spikes blocked: peak and peak time per perturbation and r/v. This is the
+    # quantity of the Ache 2019 / von Reyn 2017 predictions (size and velocity components).
+    vm_df = pd.DataFrame(vm_rows)
+    vm_sum = {}
+    for (pert, rv), d in vm_df.groupby(["perturbation", "rv_ms"]):
+        k = int(d["gf_vm_mv"].to_numpy().argmax())
+        vm_sum.setdefault(pert, {})[str(rv)] = {
+            "peak_mv": float(d["gf_vm_mv"].iloc[k]),
+            "peak_t_rel_collision_ms": float(d["t_rel_collision_ms"].iloc[k]),
+        }
+    summary["gf_vm_spikes_blocked"] = vm_sum
     git = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"],
                          capture_output=True, text=True).stdout.strip()  # fmt: skip
     dirty = bool(subprocess.run(["git", "-C", str(REPO_ROOT), "status", "--porcelain"],
