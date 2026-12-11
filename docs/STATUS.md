@@ -279,11 +279,12 @@ with tests in `tests/test_download.py`.
 ### CI (2026-12-10)
 
 `.github/workflows/ci.yml` runs on pushes to `main` and on pull requests. It uses
-`actions/checkout@v7` and `astral-sh/setup-uv@v10` (the latest releases on 2026-12-10), then
+`actions/checkout@v7` and `astral-sh/setup-uv` v10.4.2, pinned by commit hash, because setup-uv
+has no floating `v10` tag and the first CI run on GitHub failed on that. It then
 runs `uv sync --locked`, `ruff check`, `ruff format --check` and `pytest` (offline: `network`
 tests are deselected by default). No secrets, no data. The steps were checked locally on a
-fresh clone with no `data/` and no token: 43 passed. **It has not run on GitHub yet**, because
-the repo has no remote.
+fresh clone with no `data/` and no token: 43 passed. The repo is public at
+https://github.com/Bediiss/drosophila (pushed 2026-12-11).
 
 ### M1: baseline simulator (2026-12-10 to 2026-12-11)
 
