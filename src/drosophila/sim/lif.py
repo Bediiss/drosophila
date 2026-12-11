@@ -126,8 +126,9 @@ class LIFNetwork:
         n_trials: int = 1,
         seed: int = 0,
         poisson_targets: list[int] | np.ndarray | None = None,
-        poisson_rate_hz: float = 0.0,
+        poisson_rate_hz: float | np.ndarray = 0.0,
         silenced: list[int] | np.ndarray | None = None,
+        no_spike: list[int] | np.ndarray | None = None,
         v_init: torch.Tensor | None = None,
         g_init: torch.Tensor | None = None,
         record_v: list[int] | None = None,
@@ -136,7 +137,11 @@ class LIFNetwork:
 
         Poisson targets get refractory period 0 and are kicked by `params.poisson_weight`
         with probability rate × dt per step (as Brian2 `PoissonInput(N=1)`).
+        poisson_rate_hz: one rate for all targets, or an array (n_steps, n_targets) of
+        time-varying rates (Hz), e.g. from the loom encoder.
         Silenced neurons still spike but send no synaptic output (as Shiu's `silence`).
+        no_spike: neurons whose spiking is blocked (threshold never reached). Used to read a
+        neuron's subthreshold response, as in a recording with spikes blocked.
         record_v: neuron indices whose membrane potential is recorded at every step (after
         reset), returned as (n_steps, n_trials, len(record_v)).
         """
@@ -167,9 +172,25 @@ class LIFNetwork:
         if d < 1:
             raise ValueError("delay must be at least one step")
         ring = torch.zeros((d, b * n), dtype=self.dtype)
-        p_event = poisson_rate_hz * dt / 1000.0
-        if not 0.0 <= p_event <= 1.0:
-            raise ValueError(f"rate × dt must be in [0, 1], got {p_event}")
+        rates = np.asarray(poisson_rate_hz, dtype=np.float64)
+        if rates.ndim == 0:
+            p_steps = None
+            p_event = float(rates) * dt / 1000.0
+            check = np.array([p_event])
+        else:
+            if rates.shape != (n_steps, len(targets)):
+                raise ValueError(
+                    f"poisson_rate_hz array must have shape (n_steps, n_targets) = "
+                    f"{(n_steps, len(targets))}, got {rates.shape}"
+                )
+            p_steps = torch.as_tensor(rates * dt / 1000.0, dtype=self.dtype)
+            p_event = 1.0
+            check = rates * dt / 1000.0
+        if check.min(initial=0.0) < 0.0 or check.max(initial=0.0) > 1.0:
+            raise ValueError("rate × dt must be in [0, 1]")
+        blocked = torch.zeros(n, dtype=torch.bool)
+        if no_spike is not None and len(no_spike):
+            blocked[torch.as_tensor(np.asarray(no_spike, dtype=np.int64))] = True
 
         rec = None
         if record_v is not None:
@@ -190,7 +211,7 @@ class LIFNetwork:
 
             # 2. threshold. Neurons that spike become refractory now (Brian2 sets
             #    not_refractory = False in the thresholder).
-            spiking = (v > p.v_th) & free
+            spiking = (v > p.v_th) & free & ~blocked
             writable = (free & ~spiking).to(self.dtype)
 
             # 3. deliver input scheduled for this step, then clear the slot. Input to a
@@ -202,7 +223,8 @@ class LIFNetwork:
 
             # 4. Poisson kicks to v (also dropped while the target is refractory)
             if len(targets) and p_event > 0:
-                hits = torch.rand((b, len(targets)), generator=gen, dtype=self.dtype) < p_event
+                p_now = p_event if p_steps is None else p_steps[step]
+                hits = torch.rand((b, len(targets)), generator=gen, dtype=self.dtype) < p_now
                 v[:, targets] += hits.to(self.dtype) * p.poisson_weight * writable[:, targets]
 
             # 5. reset, record, and schedule outgoing input for step + d (same slot)
