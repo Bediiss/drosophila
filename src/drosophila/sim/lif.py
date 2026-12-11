@@ -143,6 +143,7 @@ class LIFNetwork:
         poisson_rate_hz: float | np.ndarray = 0.0,
         silenced: list[int] | np.ndarray | None = None,
         no_spike: list[int] | np.ndarray | None = None,
+        drop_refractory_input: bool = True,
         v_init: torch.Tensor | None = None,
         g_init: torch.Tensor | None = None,
         record_v: list[int] | None = None,
@@ -156,6 +157,8 @@ class LIFNetwork:
         Silenced neurons still spike but send no synaptic output (as Shiu's `silence`).
         no_spike: neurons whose spiking is blocked (threshold never reached). Used to read a
         neuron's subthreshold response, as in a recording with spikes blocked.
+        drop_refractory_input: True (default) reproduces Brian2: input to a refractory neuron
+            is lost. False stores synaptic input in g instead (sensitivity analysis; M2).
         record_v: neuron indices whose membrane potential is recorded at every step (after
         reset), returned as (n_steps, n_trials, len(record_v)).
         """
@@ -227,12 +230,13 @@ class LIFNetwork:
             #    not_refractory = False in the thresholder).
             spiking = (v > p.v_th) & free & ~blocked
             writable = (free & ~spiking).to(self.dtype)
+            g_writable = writable if drop_refractory_input else 1.0
 
             # 3. deliver input scheduled for this step, then clear the slot. Input to a
             #    refractory neuron is dropped: Brian2 makes every write to an
             #    "(unless refractory)" variable conditional on not_refractory.
             slot = step % d
-            g += ring[slot].view(b, n) * writable
+            g += ring[slot].view(b, n) * g_writable
             ring[slot].zero_()
 
             # 4. Poisson kicks to v (also dropped while the target is refractory)

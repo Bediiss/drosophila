@@ -190,3 +190,16 @@ def test_electrical_kick_dropped_while_partner_refractory():
     s1 = res.step[res.neuron == 1]
     assert len(s0) == 1 and 0 < s0[0] < P.ref_steps  # spikes while 1 is refractory
     assert list(s1) == [0]  # the kick did not make 1 fire again
+
+
+def test_keeping_refractory_input_is_optional():
+    """With drop_refractory_input=False, input arriving during refractoriness is stored in g."""
+    w = csr(4, [(0, 1, 100.0), (3, 2, 100.0), (2, 1, 3.0)])
+    v0 = torch.tensor([[-40.0, P.v_0, P.v_0, -40.0]], dtype=torch.float64)
+    net = LIFNetwork(w)
+    _, dropped = net.run(120, v_init=v0, record_v=[1])
+    _, kept = net.run(120, v_init=v0, record_v=[1], drop_refractory_input=False)
+    assert torch.all(dropped[58:, 0, 0] == P.v_rst)
+    assert (
+        kept[60:, 0, 0].max() > P.v_0 + 0.05
+    )  # the stored 3 mV now depolarizes after refractoriness

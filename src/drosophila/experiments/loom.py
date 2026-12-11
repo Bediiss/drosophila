@@ -40,6 +40,20 @@ class Circuit:
     ):
         nodes = pd.read_parquet(Path(subgraph_dir) / "nodes.parquet")
         edges = pd.read_parquet(Path(subgraph_dir) / "edges.parquet")
+        return cls.from_tables(
+            nodes, edges, params, gap_coupling=gap_coupling, electrical_kick_mv=electrical_kick_mv
+        )
+
+    @classmethod
+    def from_tables(
+        cls,
+        nodes: pd.DataFrame,
+        edges: pd.DataFrame,
+        params: LIFParams | None = None,
+        *,
+        gap_coupling=None,
+        electrical_kick_mv=None,
+    ):
         params = params or LIFParams()
         built = from_subgraph(
             nodes, edges, params, gap_coupling=gap_coupling, electrical_kick_mv=electrical_kick_mv
@@ -74,6 +88,7 @@ def run_loom(
     silence_types: tuple[str, ...] = (),
     block_gf_spikes: bool = False,
     record_gf_vm: bool = False,
+    drop_refractory_input: bool = True,
 ) -> LoomRun:
     """Drive every LC4 and LPLC2 neuron with the encoder's rate for this loom.
 
@@ -102,9 +117,26 @@ def run_loom(
         silenced=silenced,
         no_spike=gf if block_gf_spikes else None,
         record_v=gf if record_gf_vm else None,
+        drop_refractory_input=drop_refractory_input,
     )
     vm = None if rec is None else rec.numpy() - p.v_0
     return LoomRun(res, t, vm, gf)
+
+
+def with_glutamate_sign(edges: pd.DataFrame, sign: int) -> pd.DataFrame:
+    """Copy of the edge table with every glutamatergic chemical edge set to `sign`
+    (sensitivity analysis for assumption C3)."""
+    out = edges.copy()
+    m = (out["kind"] == "chemical") & (out["nt"] == "glutamate")
+    out.loc[m, "sign"] = sign
+    return out
+
+
+def spikes_per_trial(run: LoomRun, neuron_idx: list[int]) -> np.ndarray:
+    """Number of spikes of the given neurons in each trial."""
+    res = run.result
+    sel = np.isin(res.neuron, neuron_idx)
+    return np.bincount(res.trial[sel], minlength=res.n_trials)
 
 
 def first_spike_ms(run: LoomRun, neuron_idx: list[int]) -> np.ndarray:

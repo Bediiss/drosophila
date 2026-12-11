@@ -66,3 +66,26 @@ def test_blocking_gf_spikes_records_subthreshold_vm(toy_circuit):
 def test_unknown_type_raises(toy_circuit):
     with pytest.raises(ValueError, match="not in circuit"):
         toy_circuit.idx("LC99")
+
+
+def test_with_glutamate_sign_changes_only_glutamate_chemical_edges():
+    from drosophila.experiments.loom import with_glutamate_sign
+
+    edges = pd.DataFrame(
+        {
+            "kind": ["chemical", "chemical", "electrical"],
+            "nt": ["glutamate", "gaba", None],
+            "sign": pd.array([-1, -1, None], dtype="Int64"),
+        }
+    )
+    out = with_glutamate_sign(edges, 1)
+    assert list(out["sign"].astype("float").fillna(0)) == [1, -1, 0]
+    assert edges["sign"].iloc[0] == -1  # input untouched
+
+
+def test_spikes_per_trial(toy_circuit):
+    from drosophila.experiments.loom import spikes_per_trial
+
+    run = _run(toy_circuit)
+    counts = spikes_per_trial(run, toy_circuit.idx("DNp01"))
+    assert counts.shape == (8,) and counts.min() >= 1
