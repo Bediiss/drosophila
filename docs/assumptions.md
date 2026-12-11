@@ -69,6 +69,18 @@ Last updated 2026-12-10 (end of M0 task 6). The approval dates are the owner's.
 | F4 | Silencing a neuron removes its synaptic output. The neuron itself keeps spiking. | literature (reference model) | `LIFNetwork.run(silenced=…)` |
 | F5 | Electrical synapses are a symmetric coupling k, **off by default and uncalibrated until M2** (see D4). | assumed | `sim/network.py` |
 
+## G. Looming stimulus and encoder (M2)
+
+| # | Assumption | Basis | Where |
+|---|---|---|---|
+| G1 | The loom is a dark disk expanding from 10° to 90°, then held, described by its r/v. This is the stimulus of the von Reyn 2017 model; von Reyn 2014's behaviour experiments may differ. | literature (ModelDB 230400) | `sim/stimulus.py`, `configs/m2_escape.yaml` |
+| G2 | LC4 firing rate follows the shape of von Reyn 2017's velocity component. LPLC2 firing rate follows the shape of its size component, but only while the disk expands (Klapoetke 2017). Both are baseline-subtracted, rectified and scaled to a peak of 1. | literature (shapes); **assumed** (mapping a GF voltage component onto a population firing rate) | `sim/encoder.py` |
+| G3 | **The two gains (peak rate per neuron) are free parameters**, fitted only to von Reyn 2017's GF voltage at r/v = 40 ms: LC4 0.15 Hz, LPLC2 0.6 Hz. These rates are far below how fast real looming-detector neurons fire. Together with w_syn = 0.275 mV, this suggests the GF is too sensitive to its ~11,000 LC4/LPLC2 synapses (see A4). | **assumed / fitted** (approved M2 decision 2) | `scripts/m2_calibrate.py` |
+| G4 | Every LC4 neuron gets the same rate, and every LPLC2 neuron gets the same rate: a frontal loom seen by the whole population on both sides. Their retinotopy is ignored. | **assumed** | `experiments/loom.py` |
+| G5 | Encoder delays are von Reyn's (10.8 ms and 11.9 ms) minus our 1.8 ms synaptic delay. | literature + **assumed** | `sim/encoder.py` |
+| G6 | Electrical spike transmission: when the GF spikes, TTMn's and PSI's voltage jumps instantly by a fixed amount, in that direction only. It was set to the smallest value tested, **10 mV**, at which TTMn and PSI followed every GF spike within 0.5 ms (target from Tanouye & Wyman 1980, who report 1:1 following). Silencing a neuron also removes its electrical output. | **assumed / calibrated** | `sim/lif.py`, `scripts/m2_escape.py` |
+| G7 | All chemical synapses keep Shiu's single 1.8 ms delay. That can't reproduce the GF → DLM muscle latency of 1.25 ms (von Reyn 2014, citing earlier work): PSI → DLMn alone takes 1.8 ms. | **assumed** (known conflict) | `sim/lif.py` |
+
 ## References
 
 - Allen MJ, Murphey RK (2007). The chemical component of the mixed GF-TTMn synapse in

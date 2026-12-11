@@ -13,7 +13,10 @@ are met:
   pass (see "M1" below).
 - **Our PyTorch LIF runs on the M0 subgraph,** with unit tests, deterministically.
 
-**M2 (escape experiment) has not started.** It needs a plan approved by the owner first.
+**M2 (escape experiment) has been run, but its "done when" is only partly met** (2026-12-11).
+The predicted directions hold, but the quantitative behaviour doesn't: the GF rarely spikes, and
+its speed dependence is reversed. See "M2" below. **The owner needs to decide on calibration
+before M3.**
 
 **Milestone M0 (data access and circuit extraction) is complete** (2026-12-10). Every item in
 its "done when" is met:
@@ -352,9 +355,76 @@ The plan was approved with four owner conditions:
   - These are calibration questions for M2: w_syn and the stimulus, gap junctions, and
     whether to keep the refractory input loss (assumption F2).
 
+### M2: escape experiment (2026-12-11)
+
+The plan was approved with four decisions:
+1. reimplement von Reyn 2017's GF model from its published equations, with a citation;
+2. fit only the two encoder gains, at r/v = 40 ms, and test on held-out speeds;
+3. no Ache 2019 full text, so rely on von Reyn 2017;
+4. new modules: electrical spike transmission and `experiments/`.
+
+Code: `sim/stimulus.py`, `sim/encoder.py`, `experiments/loom.py`, `experiments/metrics.py`,
+`scripts/m2_calibrate.py` and `scripts/m2_escape.py`, with `configs/m2_escape.yaml`.
+Outputs are in `data/runs/m2/`.
+
+- **Step 2 was dropped (ADR 0004).** The subgraph already holds 124 LC4/LPLC2 → X → GF
+  interneurons: 7,855 excitatory and 3,168 inhibitory synapses onto the GF. Another 9,461
+  inhibitory synapses onto the GF come from neurons the loom doesn't drive.
+- **Calibration** (130 grid points, 10 trials each; then 30 trials per evaluation):
+  - **Best fit: LC4 0.15 Hz, LPLC2 0.6 Hz per neuron at the loom's peak** (error 0.50 mV).
+    That is far below how fast real looming-detector neurons fire. With Shiu's w_syn, a single
+    LC4 spike gives the GF about 2 mV of input.
+  - **The gains aren't identifiable** from r/v = 40 ms alone: LC4 0.075 + LPLC2 0.7 fits almost
+    as well (0.52 mV).
+  - **At the fitting speed:** peak 1.85 vs 2.36 mV, peak at −55 vs −59 ms re collision, r = 0.89.
+  - **Held-out speeds:**
+
+    | r/v | Peak, ours vs von Reyn | Peak time re collision, ours vs von Reyn | r |
+    |---|---|---|---|
+    | 10 ms | 2.0 vs 3.2 mV | +1.5 vs −9.5 ms | 0.76 |
+    | 20 ms | 2.1 vs 3.2 mV | −15 vs −25 ms | 0.86 |
+    | 80 ms | 2.2 vs 1.8 mV | −226 vs −172 ms | 0.92 |
+
+    **Our speed dependence is reversed:** von Reyn's GF responds most to fast looms, ours to
+    slow ones.
+  - **No inhibition after the loom stops:** von Reyn's voltage drops below rest, ours doesn't
+    (ADR 0004).
+- **Escape run** (30 trials; r/v = 8, 14, 40, 70, 140 ms; electrical jump 10 mV):
+  - **The GF rarely spikes:** P(GF) = 0.03, 0.07, 0.00, 0.17, 0.23 for r/v = 8 → 140 ms. With
+    the calibrated gains its voltage peaks at about 2 mV, but threshold is 7 mV above rest.
+    **The probability rises for slower looms, opposite to von Reyn 2014.**
+  - **Size-threshold fit on the 15 control GF spikes:** threshold about 40°, delay about 6 ms,
+    R² = 0.86. With so few spikes, and a reversed probability trend, this is weak evidence.
+  - **Silencing, GF voltage with spikes blocked** (peak, mV, r/v 8 / 14 / 40 / 70 / 140):
+    - control 1.84 / 2.07 / 2.17 / 2.35 / 2.28;
+    - **LPLC2 silenced 0.32 / 0.54 / 0.39 / 0.26 / 0.19.** The size component is gone, as Ache
+      2019 predicts.
+    - **LC4 silenced 1.33 / 1.51 / 2.17 / 2.09 / 2.27.** The response drops for fast looms only,
+      consistent with LC4 encoding velocity.
+    - GF silenced (spikes are blocked anyway, so this measures noise) 1.91 / 1.75 / 2.21 / 2.11 /
+      2.41. **The noise floor is about ±0.3 mV.**
+  - **Silencing, spikes:** with LC4 or LPLC2 silenced, P(GF) is lower or zero. With the GF
+    silenced, TTMn and PSI never fire. DLMn never fire in any condition: PSI alone can't drive
+    them (as in M1).
+  - **Electrical transmission:** TTMn and PSI follow every GF spike at 10 mV, the smallest jump
+    tested where they did (the 6 and 8 mV runs had no GF spikes). With it off, TTMn and PSI never
+    fire: the GF's chemical synapses alone (90 and 16) can't drive them.
+  - **Sensitivity:** glutamate = +1 and keeping refractory input don't change P(GF). The GF's
+    first spike doesn't depend on either, so with this few spikes the tests are inconclusive.
+  - **Can't be reproduced:** the GF → DLM latency of 1.25 ms, since one chemical delay is
+    already 1.8 ms (assumption G7).
+- **Verdict against the "done when":**
+  - The loom does make the GF spike, but rarely, and with the wrong speed dependence.
+  - All three silencing effects go in the literature-predicted direction: LPLC2 removes the
+    size component, LC4 removes fast-loom drive, and GF silencing removes TTMn/PSI output.
+  - **The root cause looks like calibration.** Shiu's w_syn makes the GF too sensitive, so
+    fitting the average voltage forces implausibly low LC rates. Threshold is then far above
+    the fitted voltage. And the inhibition that von Reyn's model needs at large angles is missing.
+  - Fixing this needs an owner decision (see "Next step").
+
 ## In progress
 
-Nothing is half-written. Every change is committed. M1 is complete. Next: propose the M2 plan.
+Nothing is half-written. Every change is committed. M2 has been run, and its results need an owner decision (see "Next step").
 
 ## Decisions made
 
@@ -400,9 +470,16 @@ Then: ~~`scripts/download_data.py`~~ (done), ~~the GitHub Actions CI workflow~~ 
 
 ~~Propose a plan for M1~~ (done: M1 complete 2026-12-11).
 
-**Next: propose a plan for M2** (escape experiment), and wait for the owner's approval before
-writing code. M2 needs first:
-- the encoder numbers marked TODO in `docs/validation_targets.md` (von Reyn 2017, Ache 2019);
-- a decision on calibration: w_syn, gap-junction strength, and the refractory input loss
-  (assumption F2);
-- a way to measure short versus long escape, which needs a non-GF pathway or the body (M4).
+~~Propose a plan for M2~~ (done; M2 run 2026-12-11).
+
+**Next: the owner decides how to fix the calibration before M3.** Options:
+1. **Fit w_syn for the GF's inputs as well,** so LC rates can be realistic. This is the
+   alternative the owner declined in M2 decision 2.
+2. **Fit to GF spiking** (von Reyn 2014's speed dependence and threshold) instead of the
+   average voltage.
+3. **Add the undriven inhibitory inputs** by expanding the subgraph further upstream
+   (ADR 0004).
+4. **Accept M2 as is.** The directions hold; the quantitative mismatch is documented.
+
+Still open from M2: Ache 2019's full text (paywalled), and short vs long escape, which needs a
+non-GF route or the body (M4).

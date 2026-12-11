@@ -138,6 +138,24 @@ LIF parameters, read verbatim from `default_params` in `model.py`:
 
 ---
 
+## M2 results against these targets (2026-12-11)
+
+Full numbers are in `docs/STATUS.md` (M2) and `data/runs/m2/summary.json`.
+
+| Target | Source | Result | Pass? |
+|---|---|---|---|
+| GF voltage matches von Reyn 2017 at the fitting speed | vR 2017 | r = 0.89; peak 1.85 vs 2.36 mV; peak time within 5 ms | fitted, not a test |
+| Same, at held-out speeds (10, 20, 80 ms) | vR 2017 | r = 0.76–0.92; **speed dependence reversed**; fast-loom peaks 10 ms late | **no** |
+| Inhibition below rest after the loom | vR 2017 | absent | **no** |
+| GF spikes more often for faster looms | vR 2014 | P(GF) 0.03 → 0.23 from fast to slow, **reversed**; rare overall | **no** |
+| Constant angular threshold plus a fixed delay | vR 2014 | about 40° and 6 ms, R² 0.86, from 15 spikes | weak |
+| Silencing LPLC2 removes the size component | Ache 2019 | GF voltage peak falls 80–90% at every speed | **yes** (direction) |
+| Silencing LC4 removes velocity drive | vR 2017, Ache 2019 | peak falls about 27% for fast looms, unchanged for slow | **yes** (direction) |
+| Silencing the GF removes GF-driven output | vR 2014 | TTMn and PSI: no spikes | **yes** |
+| GF → TTM follows 1:1 | Tanouye & Wyman 1980 | with a 10 mV electrical jump; impossible without it | calibrated |
+| GF → TTM 0.81 ms, GF → DLM 1.25 ms | vR 2014 (cited) | DLM latency unreachable (1.8 ms chemical delay); DLMn never fire | **no** |
+| No LPLC2 drive for receding looms | Klapoetke 2017 | built into the encoder (G2), so not a test | n/a |
+
 ## Metrics for M2 (CLAUDE.md §5)
 
 | Metric | Definition | Target / expected direction |
