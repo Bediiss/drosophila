@@ -165,3 +165,28 @@ def test_input_to_refractory_neuron_is_dropped():
     w2 = csr(4, [(0, 1, 1.0), (3, 2, 100.0), (2, 1, 3.0)])
     _, rec2 = LIFNetwork(w2).run(120, v_init=v0, record_v=[1])
     assert rec2[60:, 0, 0].max() > P.v_0 + 0.1
+
+
+def test_electrical_kick_fires_partner_next_step_and_is_directed():
+    kick = csr(3, [(0, 1, 10.0)])  # 0 -> 1 only
+    net = LIFNetwork(csr(3, []), electrical_kick=kick)
+    v0 = torch.tensor([[-40.0, P.v_0, P.v_0]], dtype=torch.float64)
+    res, _ = net.run(50, v_init=v0)
+    assert sorted(zip(res.step.tolist(), res.neuron.tolist(), strict=True)) == [(0, 0), (1, 1)]
+    # reverse direction: neuron 1 spiking does not kick neuron 0
+    net_rev = LIFNetwork(csr(3, []), electrical_kick=csr(3, [(1, 0, 10.0)]))
+    res2, _ = net_rev.run(50, v_init=v0)
+    assert list(res2.neuron) == [0]
+
+
+def test_electrical_kick_dropped_while_partner_refractory():
+    # neuron 1 spikes at step 0 (refractory until 22); neuron 0 spikes at step 5 via its g,
+    # its kick to neuron 1 arrives during refractoriness and is lost.
+    net = LIFNetwork(csr(2, []), electrical_kick=csr(2, [(0, 1, 30.0)]))
+    v0 = torch.tensor([[-46.0, -40.0]], dtype=torch.float64)
+    g0 = torch.tensor([[40.0, 0.0]], dtype=torch.float64)
+    res, _ = net.run(60, v_init=v0, g_init=g0)
+    s0 = res.step[res.neuron == 0]
+    s1 = res.step[res.neuron == 1]
+    assert len(s0) == 1 and 0 < s0[0] < P.ref_steps  # spikes while 1 is refractory
+    assert list(s1) == [0]  # the kick did not make 1 fire again

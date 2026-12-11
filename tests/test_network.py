@@ -84,3 +84,13 @@ def test_from_subgraph_rejects_uncited_electrical_edges():
     from_subgraph(nodes, edges)  # fine while gap junctions are off
     with pytest.raises(ValueError, match="citation"):
         from_subgraph(nodes, edges, gap_coupling=0.3)
+
+
+def test_from_subgraph_electrical_kick_follows_edge_direction():
+    built = from_subgraph(*_subgraph(), electrical_kick_mv=12.0)
+    crow, col, val = built.net.ek
+    k = torch.sparse_csr_tensor(crow, col, val, (3, 3)).to_dense()
+    i = built.index
+    assert k[i[10], i[30]] == pytest.approx(12.0)
+    assert k[i[30], i[10]] == 0.0  # directed, not symmetric
+    assert from_subgraph(*_subgraph()).net.ek is None  # off by default

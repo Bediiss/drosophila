@@ -90,6 +90,10 @@ class LIFNetwork:
     weights: (n, n) sparse CSR tensor, row = presynaptic, col = postsynaptic, values in mV
         (already signed and scaled, e.g. sign × synapse count × w_syn).
     gap: optional (n, n) sparse tensor of dimensionless coupling k_ij (symmetric).
+    electrical_kick: optional (n, n) sparse CSR tensor, row = presynaptic, values in mV. When
+        the presynaptic neuron spikes, the partner's v jumps by that amount in the same step
+        (no synaptic delay), standing in for current through a gap junction during a spike,
+        which an LIF reset cannot carry. Directed (rectifying), off by default (M2).
     """
 
     def __init__(
@@ -98,6 +102,7 @@ class LIFNetwork:
         params: LIFParams | None = None,
         *,
         gap: torch.Tensor | None = None,
+        electrical_kick: torch.Tensor | None = None,
         dtype: torch.dtype = torch.float64,
     ):
         if weights.layout != torch.sparse_csr:
@@ -118,6 +123,15 @@ class LIFNetwork:
             g = gap.to_sparse_coo().coalesce().to(dtype)
             self.gap = g
             self.gap_rowsum = torch.sparse.sum(g, dim=1).to_dense()
+        self.ek = None
+        if electrical_kick is not None:
+            if electrical_kick.layout != torch.sparse_csr or electrical_kick.shape != (n, n):
+                raise ValueError("electrical_kick must be an (n, n) sparse CSR tensor")
+            self.ek = (
+                electrical_kick.crow_indices().to(torch.int64),
+                electrical_kick.col_indices().to(torch.int64),
+                electrical_kick.values().to(dtype),
+            )
 
     def run(
         self,
@@ -229,6 +243,11 @@ class LIFNetwork:
 
             # 5. reset, record, and schedule outgoing input for step + d (same slot)
             idx = spiking.nonzero(as_tuple=False)
+            if len(idx) and self.ek is not None:
+                # electrical spike transmission: partner's v jumps now (dropped if refractory)
+                kick = torch.zeros(b * n, dtype=self.dtype)
+                self._propagate(kick, idx[:, 0], idx[:, 1], self.ek[2], csr=self.ek)
+                v += kick.view(b, n) * writable
             if len(idx):
                 tr, ne = idx[:, 0], idx[:, 1]
                 v[tr, ne] = p.v_rst
@@ -255,10 +274,13 @@ class LIFNetwork:
         )
         return result, rec
 
-    def _propagate(self, buf: torch.Tensor, tr: torch.Tensor, ne: torch.Tensor, val) -> None:
+    def _propagate(
+        self, buf: torch.Tensor, tr: torch.Tensor, ne: torch.Tensor, val, csr=None
+    ) -> None:
         """Add the outgoing weights of spiking (trial, neuron) pairs into buf (b*n,)."""
-        starts = self.crow[ne]
-        counts = self.crow[ne + 1] - starts
+        crow, col = (self.crow, self.col) if csr is None else (csr[0], csr[1])
+        starts = crow[ne]
+        counts = crow[ne + 1] - starts
         total = int(counts.sum())
         if total == 0:
             return
@@ -266,5 +288,5 @@ class LIFNetwork:
             torch.cumsum(counts, 0) - counts, counts
         )
         pos = torch.repeat_interleave(starts, counts) + offsets
-        dest = torch.repeat_interleave(tr, counts) * self.n + self.col[pos]
+        dest = torch.repeat_interleave(tr, counts) * self.n + col[pos]
         buf.index_add_(0, dest, val[pos])

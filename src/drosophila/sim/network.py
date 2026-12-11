@@ -69,6 +69,7 @@ def from_subgraph(
     params: LIFParams | None = None,
     *,
     gap_coupling: float | None = None,
+    electrical_kick_mv: float | None = None,
 ) -> BuiltNetwork:
     """Network from the M0 subgraph tables (see connectome/subgraph.py).
 
@@ -76,6 +77,8 @@ def from_subgraph(
     Electrical edges are used only if `gap_coupling` is given (off by default; uncalibrated
     until M2). They must have source == "literature" and a citation; each becomes a symmetric
     coupling of strength `gap_coupling`.
+    `electrical_kick_mv`: if given, each electrical edge also transmits spikes, pre -> post
+    (the literature edge's direction), as an instant voltage jump of that size (mV).
     """
     params = params or LIFParams()
     ids = np.sort(nodes["bodyId"].astype(np.int64).unique())
@@ -92,12 +95,20 @@ def from_subgraph(
         signed * counts * params.w_syn,
     )
 
-    gap = None
-    if gap_coupling is not None:
-        elec = edges[edges["kind"] == "electrical"]
+    gap, kick = None, None
+    elec = edges[edges["kind"] == "electrical"]
+    if gap_coupling is not None or electrical_kick_mv is not None:
         bad = elec[(elec["source"] != "literature") | elec["citation"].isna()]
         if len(bad):
             raise ValueError(f"{len(bad)} electrical edges lack source=literature + citation")
+    if electrical_kick_mv is not None:
+        kick = csr_from_edges(
+            n,
+            elec["bodyId_pre"].map(index).to_numpy(),
+            elec["bodyId_post"].map(index).to_numpy(),
+            np.full(len(elec), float(electrical_kick_mv)),
+        )
+    if gap_coupling is not None:
         a = elec["bodyId_pre"].map(index).to_numpy()
         b = elec["bodyId_post"].map(index).to_numpy()
         pre, post = np.concatenate([a, b]), np.concatenate([b, a])
@@ -106,4 +117,4 @@ def from_subgraph(
             n, pairs["pre"], pairs["post"], np.full(len(pairs), float(gap_coupling))
         ).to_sparse_coo()
 
-    return BuiltNetwork(LIFNetwork(w, params, gap=gap), ids, index)
+    return BuiltNetwork(LIFNetwork(w, params, gap=gap, electrical_kick=kick), ids, index)

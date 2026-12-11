@@ -30,11 +30,20 @@ class Circuit:
     params: LIFParams
 
     @classmethod
-    def load(cls, subgraph_dir: str | Path, params: LIFParams | None = None, *, gap_coupling=None):
+    def load(
+        cls,
+        subgraph_dir: str | Path,
+        params: LIFParams | None = None,
+        *,
+        gap_coupling=None,
+        electrical_kick_mv=None,
+    ):
         nodes = pd.read_parquet(Path(subgraph_dir) / "nodes.parquet")
         edges = pd.read_parquet(Path(subgraph_dir) / "edges.parquet")
         params = params or LIFParams()
-        built = from_subgraph(nodes, edges, params, gap_coupling=gap_coupling)
+        built = from_subgraph(
+            nodes, edges, params, gap_coupling=gap_coupling, electrical_kick_mv=electrical_kick_mv
+        )
         types = nodes.set_index("bodyId")["type"].reindex(built.ids).to_numpy()
         return cls(built, types, params)
 
