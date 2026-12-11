@@ -1,0 +1,38 @@
+# M2 escape experiment: synthetic looms -> LC4/LPLC2 -> MaleCNS escape subgraph -> GF, TTMn, DLMn.
+# Usage: uv run python scripts/m2_escape.py configs/m2_escape.yaml
+# Gains come from scripts/m2_calibrate.py (fit at r/v = 40 ms only), read from calibration_json.
+
+subgraph_dir: data/processed/escape_subgraph
+calibration_json: data/runs/m2/calibration.json
+seed: 0
+trials: 30
+
+loom:
+  start_deg: 10
+  stop_deg: 90
+  onset_ms: 200
+  tail_ms: 300
+  rv_ms: [8, 14, 40, 70, 140]   # von Reyn et al. 2014 behavioural r/v values
+
+# Silencing experiments (predicted directions in docs/validation_targets.md)
+perturbations:
+  - {name: control, silence_types: []}
+  - {name: silence_LC4, silence_types: [LC4]}
+  - {name: silence_LPLC2, silence_types: [LPLC2]}
+  - {name: silence_GF, silence_types: [DNp01]}
+
+# Electrical spike transmission (literature edges GF->TTMn, GF->PSI). Calibrated as the smallest
+# jump giving >= follow_target of GF spikes followed by a partner spike within follow_window_ms.
+electrical:
+  kick_mv_grid: [2, 4, 6, 7, 8, 10, 15]
+  follow_window_ms: 0.5
+  follow_target: 0.99
+  calibration_rv_ms: 40
+
+motor_types: [TTMn, PSI, "DLMn a, b", "DLMn c-f"]
+
+sensitivity:
+  glutamate_excitatory: true      # assumption C3
+  keep_refractory_input: true     # assumption F2
+
+output_dir: data/runs/m2
