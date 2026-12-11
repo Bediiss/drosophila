@@ -32,7 +32,11 @@ from drosophila.sim.stimulus import Loom  # noqa: E402
 FIT_RV = 40.0
 TEST_RV = [10.0, 20.0, 80.0]
 ONSET, TAIL = 200.0, 300.0
-GRID = [0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.6, 0.8]
+# Coarse grid, plus a finer grid around and beyond the coarse optimum (LC4 0.1, LPLC2 0.8 Hz,
+# which sat on the coarse grid's edge in the first run).
+GRID_LC4 = sorted({0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.6, 0.8, 0.075, 0.125})
+GRID_LPLC2 = sorted({0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.6, 0.8, 0.7, 0.9, 1.0, 1.2, 1.5})
+NEAR_BEST = 0.05  # identifiability: grid points within 5% of the best fit error
 OUT = REPO_ROOT / "data" / "runs" / "m2"
 
 
@@ -68,7 +72,7 @@ def main() -> int:
 
     t0 = time.time()
     grid = []
-    for k, (g4, g2) in enumerate(itertools.product(GRID, GRID)):
+    for k, (g4, g2) in enumerate(itertools.product(GRID_LC4, GRID_LPLC2)):
         t, ours, ref, win, loom = trace(circuit, FIT_RV, LoomEncoder(g4, g2), args.trials,
                                         args.seed + k)  # fmt: skip
         s = score(t, ours, ref, win, loom)
@@ -86,6 +90,26 @@ def main() -> int:
         held_out[str(int(rv))] = score(t, ours, ref, win, loom)
         traces[rv] = (t - loom.collision_ms, ours, ref)
         print(f"r/v {rv:4.0f} ms: {held_out[str(int(rv))]}")
+
+    # Identifiability (post hoc, NOT used to choose the gains): how do near-equivalent fits at
+    # r/v = 40 ms behave on the held-out r/v?
+    near = [r for r in grid if r["rmse_mv"] <= best["rmse_mv"] * (1 + NEAR_BEST)]
+    ridge = []
+    for m, r in enumerate(sorted(near, key=lambda r: r["rmse_mv"])):
+        e = LoomEncoder(r["gain_lc4_hz"], r["gain_lplc2_hz"])
+        row = {"gain_lc4_hz": e.gain_lc4_hz, "gain_lplc2_hz": e.gain_lplc2_hz,
+               "rmse_fit_mv": r["rmse_mv"]}  # fmt: skip
+        for j, rv in enumerate(TEST_RV):
+            t, ours, ref, win, loom = trace(circuit, rv, e, 30, args.seed + 20_000 + 10 * m + j)
+            sc = score(t, ours, ref, win, loom)
+            keys = ("rmse_mv", "peak_mv_ours", "peak_mv_ref",
+                    "peak_t_rel_collision_ours_ms", "peak_t_rel_collision_ref_ms")  # fmt: skip
+            row[f"rv{int(rv)}"] = {k: sc[k] for k in keys}
+        ridge.append(row)
+        print(
+            f"near-best LC4 {e.gain_lc4_hz} LPLC2 {e.gain_lplc2_hz}: held-out rmse "
+            + ", ".join(f"r/v {int(rv)} {row[f'rv{int(rv)}']['rmse_mv']:.2f}" for rv in TEST_RV)
+        )
 
     # Figure: our GF Vm vs von Reyn 2017, aligned to collision time.
     fig, axes = plt.subplots(1, 4, figsize=(14, 3.6), sharey=True, dpi=150)
@@ -114,8 +138,10 @@ def main() -> int:
     git = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"],
                          capture_output=True, text=True).stdout.strip()  # fmt: skip
     (OUT / "calibration.json").write_text(json.dumps({
-        "fit_rv_ms": FIT_RV, "grid_hz": GRID, "trials_grid": args.trials, "seed": args.seed,
-        "best": best, "evaluation_30_trials": held_out, "grid": grid, "git_commit": git,
+        "fit_rv_ms": FIT_RV, "grid_lc4_hz": GRID_LC4, "grid_lplc2_hz": GRID_LPLC2,
+        "trials_grid": args.trials, "seed": args.seed, "best": best,
+        "evaluation_30_trials": held_out, "near_best_post_hoc": ridge, "grid": grid,
+        "git_commit": git,
         "elapsed_s": round(time.time() - t0, 1),
     }, indent=2), encoding="utf-8")  # fmt: skip
     print(f"wrote {OUT.relative_to(REPO_ROOT)}/calibration.json, calibration.png")
