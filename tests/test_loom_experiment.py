@@ -1,0 +1,68 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from drosophila.experiments.loom import Circuit, first_spike_ms, run_loom
+from drosophila.sim.encoder import LoomEncoder
+from drosophila.sim.stimulus import Loom
+
+
+@pytest.fixture
+def toy_circuit(tmp_path):
+    # 4 LC4 + 4 LPLC2 -> GF (strong), GF -> TTMn (one GF spike is enough)
+    lc4, lplc2, gf, ttmn = [1, 2, 3, 4], [5, 6, 7, 8], 100, 200
+    nodes = pd.DataFrame(
+        {
+            "bodyId": [*lc4, *lplc2, gf, ttmn],
+            "type": ["LC4"] * 4 + ["LPLC2"] * 4 + ["DNp01", "TTMn"],
+        }
+    )
+    pre = [*lc4, *lplc2, gf]
+    edges = pd.DataFrame(
+        {
+            "bodyId_pre": pre,
+            "bodyId_post": [gf] * 8 + [ttmn],
+            "kind": "chemical",
+            "weight": pd.array([20] * 8 + [300], dtype="Int64"),  # GF -> TTMn passes a spike
+            "sign": pd.array([1] * 9, dtype="Int64"),
+            "source": "connectome",
+            "citation": None,
+        }
+    )
+    nodes.to_parquet(tmp_path / "nodes.parquet")
+    edges.to_parquet(tmp_path / "edges.parquet")
+    return Circuit.load(tmp_path)
+
+
+def _run(circuit, **kw):
+    loom = Loom(rv_ms=20, onset_ms=50)
+    return run_loom(
+        circuit, loom, LoomEncoder(150.0, 150.0), duration_ms=400, n_trials=8, seed=0, **kw
+    )
+
+
+def test_loom_drives_gf_and_downstream(toy_circuit):
+    run = _run(toy_circuit)
+    gf = toy_circuit.idx("DNp01")
+    t_first = first_spike_ms(run, gf)
+    assert np.all(~np.isnan(t_first))
+    assert np.all(t_first > 50)  # nothing before the loom appears
+    assert (run.result.neuron == toy_circuit.idx("TTMn")[0]).any()
+
+
+def test_silencing_inputs_removes_gf_response(toy_circuit):
+    run = _run(toy_circuit, silence_types=("LC4", "LPLC2"))
+    assert np.all(np.isnan(first_spike_ms(run, toy_circuit.idx("DNp01"))))
+
+
+def test_blocking_gf_spikes_records_subthreshold_vm(toy_circuit):
+    run = _run(toy_circuit, block_gf_spikes=True, record_gf_vm=True)
+    assert np.all(np.isnan(first_spike_ms(run, toy_circuit.idx("DNp01"))))
+    assert run.gf_vm.shape == (4000, 8, 1)
+    assert run.gf_vm.max() > 7.0  # depolarised past where it would have spiked
+    assert not (run.result.neuron == toy_circuit.idx("TTMn")[0]).any()
+
+
+def test_unknown_type_raises(toy_circuit):
+    with pytest.raises(ValueError, match="not in circuit"):
+        toy_circuit.idx("LC99")
