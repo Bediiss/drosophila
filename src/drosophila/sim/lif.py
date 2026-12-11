@@ -154,7 +154,8 @@ class LIFNetwork:
         with probability rate × dt per step (as Brian2 `PoissonInput(N=1)`).
         poisson_rate_hz: one rate for all targets, or an array (n_steps, n_targets) of
         time-varying rates (Hz), e.g. from the loom encoder.
-        Silenced neurons still spike but send no synaptic output (as Shiu's `silence`).
+        Silenced neurons still spike but send no synaptic output (as Shiu's `silence`),
+        chemical or electrical.
         no_spike: neurons whose spiking is blocked (threshold never reached). Used to read a
         neuron's subthreshold response, as in a recording with spikes blocked.
         drop_refractory_input: True (default) reproduces Brian2: input to a refractory neuron
@@ -184,6 +185,12 @@ class LIFNetwork:
             sil = torch.as_tensor(np.asarray(silenced, dtype=np.int64))
             for i in sil.tolist():
                 val[self.crow[i] : self.crow[i + 1]] = 0.0
+        ek_val = None if self.ek is None else self.ek[2]
+        if self.ek is not None and silenced is not None and len(silenced):
+            # A silenced neuron sends nothing: no electrical spike transmission either.
+            ek_val = ek_val.clone()
+            for i in np.asarray(silenced, dtype=np.int64).tolist():
+                ek_val[self.ek[0][i] : self.ek[0][i + 1]] = 0.0
 
         d = p.delay_steps
         if d < 1:
@@ -250,7 +257,7 @@ class LIFNetwork:
             if len(idx) and self.ek is not None:
                 # electrical spike transmission: partner's v jumps now (dropped if refractory)
                 kick = torch.zeros(b * n, dtype=self.dtype)
-                self._propagate(kick, idx[:, 0], idx[:, 1], self.ek[2], csr=self.ek)
+                self._propagate(kick, idx[:, 0], idx[:, 1], ek_val, csr=self.ek)
                 v += kick.view(b, n) * writable
             if len(idx):
                 tr, ne = idx[:, 0], idx[:, 1]

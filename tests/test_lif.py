@@ -203,3 +203,10 @@ def test_keeping_refractory_input_is_optional():
     assert (
         kept[60:, 0, 0].max() > P.v_0 + 0.05
     )  # the stored 3 mV now depolarizes after refractoriness
+
+
+def test_silencing_also_blocks_electrical_transmission():
+    net = LIFNetwork(csr(2, []), electrical_kick=csr(2, [(0, 1, 10.0)]))
+    v0 = torch.tensor([[-40.0, P.v_0]], dtype=torch.float64)
+    res, _ = net.run(50, v_init=v0, silenced=[0])
+    assert list(res.neuron) == [0]  # neuron 0 spikes, but its kick is gone
