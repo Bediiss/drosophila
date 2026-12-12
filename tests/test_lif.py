@@ -210,3 +210,10 @@ def test_silencing_also_blocks_electrical_transmission():
     v0 = torch.tensor([[-40.0, P.v_0]], dtype=torch.float64)
     res, _ = net.run(50, v_init=v0, silenced=[0])
     assert list(res.neuron) == [0]  # neuron 0 spikes, but its kick is gone
+
+
+def test_with_w_syn_keeps_poisson_kick():
+    q = P.with_w_syn(0.55)
+    assert q.w_syn == 0.55
+    assert q.poisson_weight == pytest.approx(P.poisson_weight)
+    assert q.tau_m == P.tau_m and P.w_syn == 0.275  # original untouched

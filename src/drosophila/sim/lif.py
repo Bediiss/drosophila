@@ -50,6 +50,13 @@ class LIFParams:
     def poisson_weight(self) -> float:
         return self.w_syn * self.f_poisson
 
+    def with_w_syn(self, w_syn: float) -> LIFParams:
+        """Copy with a different synaptic weight per synapse, keeping the Poisson kick
+        (w_syn × f_poisson) unchanged, so only synaptic transmission is rescaled."""
+        from dataclasses import replace
+
+        return replace(self, w_syn=w_syn, f_poisson=self.poisson_weight / w_syn)
+
     def decay(self) -> tuple[float, float, float]:
         """(a_m, a_s, c) for the exact one-step update."""
         a_m = math.exp(-self.dt / self.tau_m)
