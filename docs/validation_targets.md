@@ -157,6 +157,14 @@ Full numbers are in `docs/STATUS.md` (M2) and `data/runs/m2/summary.json`.
 | GF → TTM 0.81 ms, GF → DLM 1.25 ms | vR 2014 (cited) | DLM latency unreachable (1.8 ms chemical delay); DLMn never fire | **no** |
 | No LPLC2 drive for receding looms | Klapoetke 2017 | built into the encoder (G2), so not a test | n/a |
 
+**Revision 2026-12-12** (w_syn fitted too, `data/runs/m2b`):
+- **Spiking:** P(GF) 0.17 / 0.07 / 0.20 / 0.17 / 0.27 against 0.37 / 0.24 / 0.21 / 0.18 / 0.09.
+  **Still reversed.**
+- **Held-out voltage:** r = 0.77 and 0.81.
+- **DLMn now fire**, and all silencing directions still hold.
+- **The reversal is traced to the encoder:** our GF's membrane smooths away the brief size
+  signal of fast looms (see STATUS).
+
 ## Metrics for M2 (CLAUDE.md §5)
 
 | Metric | Definition | Target / expected direction |

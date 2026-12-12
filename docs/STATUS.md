@@ -434,9 +434,50 @@ Outputs are in `data/runs/m2/`.
     the fitted voltage. And the inhibition that von Reyn's model needs at large angles is missing.
   - Fixing this needs an owner decision (see "Next step").
 
+### M2 revision: fitting the synapse weight too (2026-12-12)
+
+The owner chose to fit a global w_syn plus both gains against two targets: von Reyn 2017 GF
+voltage at r/v = 20 and 80 ms, and von Reyn 2014 Fig. 1f spiking. Held out: voltage at r/v =
+10 and 40 ms, and the size-threshold fit. Code: `scripts/m2_calibrate2.py` (stage 1: 125 voltage
+points; stage 2: 15 spiking points, about 58 min). Outputs: `data/runs/m2b/`; escape run with
+`configs/m2b_escape.yaml`.
+
+- **The voltage can't separate weight from rate, as predicted.** Doubling w_syn and halving
+  the rates gives the same GF voltage (r = 0.99). Stage 1's best voltage error is the same at
+  every weight: 0.51–0.53 mV from ×0.5 to ×2. **Only spiking can pick the weight.**
+- **Fit:** w_syn = 0.55 mV (×2, the edge of the grid), LC4 0.105 Hz, LPLC2 0.15 Hz. **The LC
+  rates went down, not up:** spiking favours bigger, rarer inputs, because they make the
+  voltage fluctuate more.
+- **Evaluation** (30 trials, fresh seed):
+  - **Spiking:** P(GF) 0.17 / 0.07 / 0.20 / 0.17 / 0.27 for r/v 8 → 140 ms, against von Reyn's
+    0.37 / 0.24 / 0.21 / 0.18 / 0.09 (RMSE 0.14). **Still flat to reversed.** Binomial noise
+    at n = 30 is about ±0.07.
+  - **Voltage:** peaks 1.2–1.7 mV against von Reyn's 1.8–3.2. r = 0.83 and 0.86 at the fitting
+    speeds; 0.77 and 0.81 held out (r/v 10 and 40).
+  - **Size-threshold fit:** 46° and 22 ms. In the escape run, 25° and 91 ms (R² 0.72). They
+    aren't consistent with each other.
+- **Escape run** (electrical jump recalibrated to 8 mV):
+  - **The DLM motor neurons now fire** (0.13–0.70 spikes per trial), because PSI → DLMn is
+    stronger. With the GF silenced: no TTMn, PSI or DLM output.
+  - **Silencing LC4** cuts the fast-loom voltage from 1.82 to 0.54 mV (r/v 8).
+  - **Silencing LPLC2** cuts it at most speeds.
+  - **The voltage noise floor is now about ±0.5 mV.**
+  - **Keeping refractory input (F2)** roughly doubles TTMn output. Glutamate's sign (C3) still
+    has no visible effect.
+- **Diagnosis: the reversed speed trend comes from the encoder, not the weight.** von Reyn's
+  components describe the GF's *voltage*, but we use them as LC *firing rates*, which the GF's
+  membrane then smooths (τ_m 20 ms, τ_syn 5 ms). Smoothing von Reyn's size term with the GF's
+  synaptic response gives a peak of 1.13 at r/v 8 but 1.69 at r/v 140. The term itself is
+  1.70 at every speed. For a fast loom, the disk passes the size term's 42° optimum in a few
+  ms. An LPLC2-led encoder therefore makes the GF prefer slow looms.
+- **Proposed fix (needs owner approval):** compute LC rates as von Reyn's components passed
+  through the *inverse* of the GF's synaptic filter, so they reproduce his voltage at every
+  speed by construction (in the linear regime, with negative rates clipped). It adds no free
+  parameters. Then redo the two-target fit.
+
 ## In progress
 
-Nothing is half-written. Every change is committed. M2 has been run, and its results need an owner decision (see "Next step").
+Nothing is half-written. Every change is committed. The M2 revision has run; the inverse-filter encoder proposal awaits the owner.
 
 ## Decisions made
 
@@ -486,7 +527,9 @@ Then: ~~`scripts/download_data.py`~~ (done), ~~the GitHub Actions CI workflow~~ 
 
 **Decided 2026-12-12: option 1, extended.** Fit w_syn plus both encoder gains against two
 targets together: von Reyn 2017 GF voltage at r/v = 20 and 80 ms, and von Reyn 2014's GF
-spiking trend over loom speed. Hold out r/v = 10 and 40 ms. In progress. The options were:
+spiking trend over loom speed. Hold out r/v = 10 and 40 ms. **Done (see "M2 revision"): it
+didn't fix the speed trend. The diagnosis points at the encoder; an inverse-filter encoder is
+proposed.** The options were:
 1. **Fit w_syn for the GF's inputs as well,** so LC rates can be realistic. This is the
    alternative the owner declined in M2 decision 2.
 2. **Fit to GF spiking** (von Reyn 2014's speed dependence and threshold) instead of the
