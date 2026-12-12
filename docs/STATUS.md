@@ -28,6 +28,18 @@ its "done when" is met:
 
 CI runs ruff and the offline tests.
 
+## Product goal (from the owner, 2026-12-12)
+
+The long-term aim is an accurate virtual fly that works well in a **3D environment alongside
+other simulated beings**: "gamey but scientific". You can follow its brain and **see it light up
+in real time** as it sees threats. This makes two technical goals that are tracked from now on:
+
+- **Real-time speed.** Measured 2026-12-12: one fly (1,099 neurons) runs at **0.3× real time**
+  (3.3 s of wall time per simulated second). Extra threads don't help, because the cost is Python
+  overhead in each of the 10,000 tiny steps per second. Fix it after M4, with a benchmark.
+- **A live 3D brain view.** The simulator stays headless and streams its activity to a separate
+  view (CLAUDE.md §8). Planned after M4, with the game layers from CLAUDE.md after that.
+
 ## Done
 
 | Commit | What |
@@ -472,7 +484,9 @@ Then: ~~`scripts/download_data.py`~~ (done), ~~the GitHub Actions CI workflow~~ 
 
 ~~Propose a plan for M2~~ (done; M2 run 2026-12-11).
 
-**Next: the owner decides how to fix the calibration before M3.** Options:
+**Decided 2026-12-12: option 1, extended.** Fit w_syn plus both encoder gains against two
+targets together: von Reyn 2017 GF voltage at r/v = 20 and 80 ms, and von Reyn 2014's GF
+spiking trend over loom speed. Hold out r/v = 10 and 40 ms. In progress. The options were:
 1. **Fit w_syn for the GF's inputs as well,** so LC rates can be realistic. This is the
    alternative the owner declined in M2 decision 2.
 2. **Fit to GF spiking** (von Reyn 2014's speed dependence and threshold) instead of the

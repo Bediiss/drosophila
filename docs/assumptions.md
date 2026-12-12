@@ -79,6 +79,7 @@ Last updated 2026-12-10 (end of M0 task 6). The approval dates are the owner's.
 | G4 | Every LC4 neuron gets the same rate, and every LPLC2 neuron gets the same rate: a frontal loom seen by the whole population on both sides. Their retinotopy is ignored. | **assumed** | `experiments/loom.py` |
 | G5 | Encoder delays are von Reyn's (10.8 ms and 11.9 ms) minus our 1.8 ms synaptic delay. | literature + **assumed** | `sim/encoder.py` |
 | G6 | Electrical spike transmission: when the GF spikes, TTMn's and PSI's voltage jumps instantly by a fixed amount, in that direction only. It was set to the smallest value tested, **10 mV**, at which TTMn and PSI followed every GF spike within 0.5 ms (target from Tanouye & Wyman 1980, who report 1:1 following). Silencing a neuron also removes its electrical output. | **assumed / calibrated** | `sim/lif.py`, `scripts/m2_escape.py` |
+| G8 | **P(GF spikes during a loom) stands in for von Reyn 2014's short-mode fraction.** Short-mode escapes are GF-driven, but the paper's denominator is flies that took off, not all loom presentations. | **assumed** | `scripts/m2_calibrate2.py` |
 | G7 | All chemical synapses keep Shiu's single 1.8 ms delay. That can't reproduce the GF → DLM muscle latency of 1.25 ms (von Reyn 2014, citing earlier work): PSI → DLMn alone takes 1.8 ms. | **assumed** (known conflict) | `sim/lif.py` |
 
 ## References

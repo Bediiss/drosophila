@@ -33,6 +33,7 @@ the ground, filmed at 6,000 frames per second.
 | Mode boundary | **7 ms** (relative minimum of a Gaussian mixture fit: 6.87 ms) | Fig. 1 legend |
 | Wing elevation | long mode: 94.4% raise wings >45° (n = 355); short mode: 5.6% (n = 95) | Results |
 | Speed dependence | short-mode fraction rises as r/v falls; linear in log(r/v), slope −19.27, R² = 0.903 (n = 108, 115, 202, 133, 102 for r/v = 8, 14, 40, 70, 140 ms) | Fig. 1f legend |
+| **Short-mode % per r/v** (read exactly from the figure's vector points) | r/v 8: **36.8%**, 14: **24.1%**, 40: **21.0%**, 70: **17.8%**, 140: **8.5%**. A refit gives a slope of −19.29%/decade and R² 0.903, matching the legend, so the slope is per log₁₀ unit. | Fig. 1f (digitized 2026-12-12) |
 | **GF silenced (Kir2.1)** | takeoff **rate unchanged** (r/v = 40 ms, χ² P = 0.196); takeoff **timing unchanged**; **short mode eliminated** (no escape <7 ms; n = 218) | Fig. 2c–e |
 | **GF activated (CsChrimson)** | produces only short-mode escapes | Fig. 2 legend |
 | Estimated neural delay to takeoff (size-threshold model) | short **30.1 ms**, long **45.7 ms**, GF-silenced **44.5 ms** | Results, Fig. 5 |
