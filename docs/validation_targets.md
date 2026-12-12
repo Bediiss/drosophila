@@ -165,6 +165,14 @@ Full numbers are in `docs/STATUS.md` (M2) and `data/runs/m2/summary.json`.
 - **The reversal is traced to the encoder:** our GF's membrane smooths away the brief size
   signal of fast looms (see STATUS).
 
+**Revision 2 (inverse-filter encoder, `data/runs/m2c`):**
+- **Spiking:** P(GF) 0.27 / 0.10 / 0.27 / 0.13 / 0.27 against 0.37 / 0.24 / 0.21 / 0.18 / 0.09.
+  **Flat, not reversed.** RMSE 0.117.
+- **Voltage peaks 20–114 ms late,** because no inhibition is available to shape the falling
+  phase.
+- **Silencing directions hold.**
+- **Rare GF bursts** (about 1% of trials) through excitatory feedback loops.
+
 ## Metrics for M2 (CLAUDE.md §5)
 
 | Metric | Definition | Target / expected direction |

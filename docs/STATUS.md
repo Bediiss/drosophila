@@ -475,9 +475,49 @@ points; stage 2: 15 spiking points, about 58 min). Outputs: `data/runs/m2b/`; es
   speed by construction (in the linear regime, with negative rates clipped). It adds no free
   parameters. Then redo the two-target fit.
 
+### M2 revision 2: inverse-filter encoder (2026-12-12)
+
+The owner told me to "follow the planned decisions". LC rates are now computed as von Reyn's
+components passed through the inverse of the GF's synaptic filter (`LoomEncoder(inverse_filter=True)`:
+fixed 1 ms smoothing, clipped at 0, no new free parameters). The two-target fit was then redone
+(`scripts/m2_calibrate2.py --inverse-filter`; outputs in `data/runs/m2c/`; escape run with
+`configs/m2c_escape.yaml`).
+
+- **Fit:** w_syn 0.55 mV (×2; the ×2.8 runs spiked too much), LC4 0.075 Hz, LPLC2 0.15 Hz.
+- **Spiking** (fresh seed): P(GF) 0.27 / 0.10 / 0.27 / 0.13 / 0.27 for r/v 8 → 140 ms (RMSE
+  0.117; previously 0.144). **No longer reversed, but flat:** von Reyn has 0.37 → 0.09.
+- **Voltage peaks now come too late,** by 20–114 ms (e.g. −21 vs −59 ms re collision at r/v 40).
+  **There's a second bump just after the loom stops.** The inverse of the abrupt stop has a
+  large positive lobe, and the negative lobe that should pull the voltage down is clipped.
+  **The falling phases of von Reyn's GF voltage need inhibition, which rates (≥ 0) can't
+  supply.** That's the gap noted in ADR 0004.
+- **Escape run:**
+  - silencing LC4 cuts fast-loom drive (P(GF) 0.20 → 0 at r/v 8; peak 2.37 → 0.74 mV);
+  - silencing LPLC2 cuts it at most speeds;
+  - silencing the GF removes all TTMn and DLM output;
+  - DLMn fire 0.2–0.67 spikes per trial;
+  - size-threshold fit: 27°, 65 ms, R² 0.74.
+- **New finding: GF bursts.** A few trials (11–12 of 1,050 per run) contain bursts: the GF fires
+  5–8 times, with TTMn, PSI and DLM output in step. One trial ran away (126 GF spikes;
+  glutamate = +1 at r/v 14). These trials explain the odd averages (e.g. a 4.93 mV peak with
+  LPLC2 silenced at r/v 14, and 4.0 TTMn spikes per trial).
+  - **Likely loop:** GF → PSI (electrical jump) → **PSI → GF, 94 excitatory synapses**,
+    excitatory only because of the PSI acetylcholine override (C7). At w_syn 0.55 mV, that's
+    about 52 mV of synaptic input to the GF per PSI spike.
+  - Other loops exist too: bursts also occur without electrical transmission.
+  - The real GF fires one or a few spikes per loom.
+- **Where this leaves M2:**
+  - Every silencing direction holds under all three calibrations.
+  - The speed trend went from reversed to flat, but never matches von Reyn 2014's rise for
+    fast looms.
+  - **The remaining causes are structural, not parameters:**
+    1. loom-driven inhibition is missing (ADR 0004: 9,461 inhibitory synapses onto the GF
+       stay undriven);
+    2. excitatory feedback loops through the GF (PSI → GF) cause bursts once w_syn is raised.
+
 ## In progress
 
-Nothing is half-written. Every change is committed. The M2 revision has run; the inverse-filter encoder proposal awaits the owner.
+Nothing is half-written. Every change is committed. M2 revision 2 (inverse-filter encoder) has run. The next step needs an owner decision: loom-driven inhibition and the PSI -> GF loop (see "Next step").
 
 ## Decisions made
 
@@ -524,6 +564,11 @@ Then: ~~`scripts/download_data.py`~~ (done), ~~the GitHub Actions CI workflow~~ 
 ~~Propose a plan for M1~~ (done: M1 complete 2026-12-11).
 
 ~~Propose a plan for M2~~ (done; M2 run 2026-12-11).
+
+**After two calibration revisions (2026-12-12), the next owner decision is structural:**
+- (a) drive the GF's missing inhibitory inputs, by expanding the subgraph upstream from the
+  optic lobe or by giving inhibitory populations their own encoder;
+- (b) review the PSI → GF feedback sign (assumption C7) and the bursts it causes.
 
 **Decided 2026-12-12: option 1, extended.** Fit w_syn plus both encoder gains against two
 targets together: von Reyn 2017 GF voltage at r/v = 20 and 80 ms, and von Reyn 2014's GF
