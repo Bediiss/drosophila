@@ -40,6 +40,7 @@ from drosophila.experiments.metrics import (
     size_threshold_fit,
 )
 from drosophila.sim.encoder import LoomEncoder
+from drosophila.sim.lif import LIFParams
 from drosophila.sim.stimulus import Loom
 
 
@@ -83,19 +84,26 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     cal = json.loads((REPO_ROOT / cfg["calibration_json"]).read_text(encoding="utf-8"))
     enc = LoomEncoder(cal["best"]["gain_lc4_hz"], cal["best"]["gain_lplc2_hz"])
+    # Revised calibrations also fit w_syn (scripts/m2_calibrate2.py); older ones keep Shiu's.
+    params = LIFParams()
+    if "w_syn_mv" in cal["best"]:
+        params = params.with_w_syn(float(cal["best"]["w_syn_mv"]))
     sub = REPO_ROOT / cfg["subgraph_dir"]
     nodes = pd.read_parquet(sub / "nodes.parquet")
     edges = pd.read_parquet(sub / "edges.parquet")
     trials, seed0 = cfg["trials"], cfg["seed"]
     t_start = time.time()
-    summary = {"encoder_gains_hz": {"LC4": enc.gain_lc4_hz, "LPLC2": enc.gain_lplc2_hz}}
+    summary = {
+        "encoder_gains_hz": {"LC4": enc.gain_lc4_hz, "LPLC2": enc.gain_lplc2_hz},
+        "w_syn_mv": params.w_syn,
+    }
 
     # ---- A. electrical jump calibration -------------------------------------------------
     ecfg = cfg["electrical"]
     loom_c = make_loom(cfg, ecfg["calibration_rv_ms"])
     kick_rows, kick = [], None
     for k, mv in enumerate(ecfg["kick_mv_grid"]):
-        circ = Circuit.from_tables(nodes, edges, electrical_kick_mv=mv)
+        circ = Circuit.from_tables(nodes, edges, params, electrical_kick_mv=mv)
         run = run_loom(circ, loom_c, enc, duration_ms=duration(cfg, loom_c), n_trials=trials,
                        seed=seed0 + 500 + k)  # fmt: skip
         fol = following(run, circ, ["TTMn", "PSI"], ecfg["follow_window_ms"])
@@ -121,7 +129,7 @@ def main() -> int:
     motor = cfg["motor_types"]
     rows, vm_rows = [], []
     for vname, v in variants.items():
-        circ = Circuit.from_tables(nodes, v["edges"], electrical_kick_mv=v["kick"])
+        circ = Circuit.from_tables(nodes, v["edges"], params, electrical_kick_mv=v["kick"])
         gf = circ.idx("DNp01")
         perts = cfg["perturbations"] if vname == "main" else cfg["perturbations"][:1]
         for p_i, pert in enumerate(perts):
