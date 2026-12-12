@@ -83,7 +83,11 @@ def main() -> int:
     out = REPO_ROOT / cfg["output_dir"]
     out.mkdir(parents=True, exist_ok=True)
     cal = json.loads((REPO_ROOT / cfg["calibration_json"]).read_text(encoding="utf-8"))
-    enc = LoomEncoder(cal["best"]["gain_lc4_hz"], cal["best"]["gain_lplc2_hz"])
+    enc = LoomEncoder(
+        cal["best"]["gain_lc4_hz"],
+        cal["best"]["gain_lplc2_hz"],
+        inverse_filter=bool(cal["best"].get("inverse_filter", False)),
+    )
     # Revised calibrations also fit w_syn (scripts/m2_calibrate2.py); older ones keep Shiu's.
     params = LIFParams()
     if "w_syn_mv" in cal["best"]:
@@ -96,6 +100,7 @@ def main() -> int:
     summary = {
         "encoder_gains_hz": {"LC4": enc.gain_lc4_hz, "LPLC2": enc.gain_lplc2_hz},
         "w_syn_mv": params.w_syn,
+        "inverse_filter": enc.inverse_filter,
     }
 
     # ---- A. electrical jump calibration -------------------------------------------------

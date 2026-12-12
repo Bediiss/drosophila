@@ -42,15 +42,19 @@ from drosophila.sim.stimulus import Loom  # noqa: E402
 
 W_SYN_BASE = 0.275
 W_FACTORS = [0.5, 0.7, 1.0, 1.4, 2.0]
-DRIVE_LC4 = [0.15 * m for m in (0.5, 0.7, 1.0, 1.4, 2.0)]  # gain x factor, Hz
-DRIVE_LPLC2 = [0.6 * m for m in (0.5, 0.7, 1.0, 1.4, 2.0)]
+DRIVE_MULT = (0.5, 0.7, 1.0, 1.4, 2.0)
+# --inverse-filter run (2026-12-12): one more weight step past the previous best (x2.0, grid
+# edge), and drive shifted down a step, because the inverse filter adds drive.
+W_FACTORS_INV = [0.5, 0.7, 1.0, 1.4, 2.0, 2.8]
+DRIVE_MULT_INV = (0.35, 0.5, 0.7, 1.0, 1.4)
 VM_FIT_RV, VM_TEST_RV = [20.0, 80.0], [10.0, 40.0]
 # von Reyn et al. 2014 Fig. 1f, read from the figure's vector points (validation_targets.md)
 SHORT_MODE = {8.0: 0.368, 14.0: 0.241, 40.0: 0.210, 70.0: 0.178, 140.0: 0.085}
 SIGMA_V, SIGMA_S, TOP_K = 0.5, 0.05, 3
 ONSET, TAIL = 200.0, 300.0
 SUBGRAPH = REPO_ROOT / "data" / "processed" / "escape_subgraph"
-OUT = REPO_ROOT / "data" / "runs" / "m2b"
+OUT_PLAIN = REPO_ROOT / "data" / "runs" / "m2b"
+OUT_INV = REPO_ROOT / "data" / "runs" / "m2c"
 
 
 def vm_score(circuit, rv, enc, trials, seed):
@@ -91,16 +95,28 @@ def strip(d):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument(
+        "--inverse-filter",
+        action="store_true",
+        help="encoder rates through the inverse GF synaptic filter (-> data/runs/m2c)",
+    )
     args = ap.parse_args()
+    inv = args.inverse_filter
+    global OUT
+    OUT = OUT_INV if inv else OUT_PLAIN
     OUT.mkdir(parents=True, exist_ok=True)
+    w_factors = W_FACTORS_INV if inv else W_FACTORS
+    mult = DRIVE_MULT_INV if inv else DRIVE_MULT
+    drive_lc4 = [0.15 * m for m in mult]  # gain x factor, Hz
+    drive_lplc2 = [0.6 * m for m in mult]
     t0 = time.time()
     base = LIFParams()
 
     stage1 = []
-    for f in W_FACTORS:
+    for f in w_factors:
         circuit = Circuit.load(SUBGRAPH, base.with_w_syn(W_SYN_BASE * f))
-        for k, (d4, d2) in enumerate(itertools.product(DRIVE_LC4, DRIVE_LPLC2)):
-            enc = LoomEncoder(d4 / f, d2 / f)
+        for k, (d4, d2) in enumerate(itertools.product(drive_lc4, drive_lplc2)):
+            enc = LoomEncoder(d4 / f, d2 / f, inverse_filter=inv)
             v = [vm_score(circuit, rv, enc, 10, args.seed + 100 * k + i)
                  for i, rv in enumerate(VM_FIT_RV)]  # fmt: skip
             row = {"w_factor": f, "gain_lc4_hz": enc.gain_lc4_hz,
@@ -111,11 +127,11 @@ def main() -> int:
                   f" RMSE_V {row['rmse_v_mv']:.3f} mV", flush=True)  # fmt: skip
 
     stage2 = []
-    for f in W_FACTORS:
+    for f in w_factors:
         rows = sorted([r for r in stage1 if r["w_factor"] == f], key=lambda r: r["rmse_v_mv"])
         circuit = Circuit.load(SUBGRAPH, base.with_w_syn(W_SYN_BASE * f))
         for m, r in enumerate(rows[:TOP_K]):
-            enc = LoomEncoder(r["gain_lc4_hz"], r["gain_lplc2_hz"])
+            enc = LoomEncoder(r["gain_lc4_hz"], r["gain_lplc2_hz"], inverse_filter=inv)
             p, rmse_s, _ = spike_score(circuit, enc, 30, args.seed + 50_000 + 100 * m)
             loss = r["rmse_v_mv"] / SIGMA_V + rmse_s / SIGMA_S
             stage2.append({**r, "p_gf": p, "rmse_s": rmse_s, "loss": loss})
@@ -125,7 +141,7 @@ def main() -> int:
     best = min(stage2, key=lambda r: r["loss"])
     params = base.with_w_syn(W_SYN_BASE * best["w_factor"])
     circuit = Circuit.load(SUBGRAPH, params)
-    enc = LoomEncoder(best["gain_lc4_hz"], best["gain_lplc2_hz"])
+    enc = LoomEncoder(best["gain_lc4_hz"], best["gain_lplc2_hz"], inverse_filter=inv)
     print(f"\nbest: w_syn {params.w_syn:.4f} mV (x{best['w_factor']}), "
           f"LC4 {enc.gain_lc4_hz:.3f} Hz, LPLC2 {enc.gain_lplc2_hz:.3f} Hz, "
           f"loss {best['loss']:.2f}")  # fmt: skip
@@ -173,9 +189,13 @@ def main() -> int:
         a.tick_params(labelsize=7, colors="#666666")
         for side in ("top", "right"):
             a.spines[side].set_visible(False)
-    fig.suptitle(f"Revised calibration: w_syn {params.w_syn:.3f} mV, LC4 {enc.gain_lc4_hz:.3f} Hz, "
-                 f"LPLC2 {enc.gain_lplc2_hz:.3f} Hz (fit: Vm at r/v 20 & 80 + spiking; "
-                 f"held out: Vm at 10 & 40)", fontsize=10, x=0.01, ha="left")  # fmt: skip
+    tag = " (inverse-filter encoder)" if inv else ""
+    title = (
+        f"Revised calibration{tag}: w_syn {params.w_syn:.3f} mV, LC4 {enc.gain_lc4_hz:.3f} Hz, "
+        f"LPLC2 {enc.gain_lplc2_hz:.3f} Hz (fit: Vm at r/v 20 & 80 + spiking; "
+        f"held out: Vm at 10 & 40)"
+    )
+    fig.suptitle(title, fontsize=10, x=0.01, ha="left")
     fig.tight_layout(rect=(0, 0, 1, 0.92))
     fig.savefig(OUT / "calibration.png")
 
@@ -185,7 +205,7 @@ def main() -> int:
         "targets": {"vm_fit_rv_ms": VM_FIT_RV, "vm_test_rv_ms": VM_TEST_RV,
                     "short_mode_vr2014": {str(int(k)): v for k, v in SHORT_MODE.items()}},
         "loss": {"sigma_v_mv": SIGMA_V, "sigma_s": SIGMA_S, "top_k": TOP_K},
-        "best": {**best, "w_syn_mv": params.w_syn},
+        "best": {**best, "w_syn_mv": params.w_syn, "inverse_filter": inv},
         "evaluation_30_trials": {"vm": evaluation, "p_gf": p_eval, "rmse_s": rmse_s_eval,
                                  "size_threshold_fit": thr},
         "stage1": stage1, "stage2": stage2, "git_commit": git,
