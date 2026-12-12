@@ -111,3 +111,41 @@ def test_no_spike_blocks_threshold_but_keeps_input():
     res, rec = net.run(200, v_init=v0, no_spike=[1], record_v=[1])
     assert not (res.neuron == 1).any()
     assert rec[:, 0, 0].max() > -45.0  # depolarised past threshold without spiking
+
+
+def _membrane(r, dt, tm, ts):
+    """Euler integration of tau_s g' = -g + tau_s J and tau_m u' = -u + g."""
+    g = u = 0.0
+    out = np.empty_like(r)
+    for i, ri in enumerate(r):
+        g += dt * (-g + ri) / ts
+        u += dt * (-u + g) / tm
+        out[i] = u
+    return out
+
+
+def test_inverse_psp_filter_recovers_voltage_shape():
+    """Voltage made by a positive input rate -> inverse filter -> same voltage again."""
+    dt, tm, ts = 0.01, 20.0, 5.0
+    t = np.arange(0, 400, dt)
+    r0 = np.exp(-0.5 * ((t - 150) / 5.0) ** 2) + 0.5 * np.exp(-0.5 * ((t - 220) / 10.0) ** 2)
+    y = _membrane(r0, dt, tm, ts)
+    r1 = enc.inverse_psp_filter(y, dt, tm, ts, smooth_ms=0.0)
+    np.testing.assert_allclose(r1, r0, atol=0.02)
+    np.testing.assert_allclose(_membrane(r1, dt, tm, ts), y, atol=2e-3 * y.max())  # discretisation
+
+
+def test_inverse_filter_adds_drive_mainly_to_fast_looms():
+    """The point of the inverse filter: the fast loom's brief size signal gets extra drive,
+    while the slow loom's long one barely changes."""
+    t = np.arange(0, 1800, DT)
+    plain = enc.LoomEncoder(1.0, 1.0)
+    inv = enc.LoomEncoder(1.0, 1.0, inverse_filter=True)
+
+    def boost(rv):
+        loom = Loom(rv_ms=rv, onset_ms=200)
+        return inv.rates(loom, t, DT)["LPLC2"].sum() / plain.rates(loom, t, DT)["LPLC2"].sum()
+
+    assert boost(8) > 1.5
+    assert boost(140) < 1.1
+    assert inv.rates(Loom(rv_ms=8, onset_ms=200), t, DT)["LPLC2"].min() >= 0

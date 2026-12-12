@@ -76,20 +76,57 @@ class LoomEncoder:
     pathway is gated to expansion (LPLC2 does not respond to receding or static objects,
     Klapoetke et al. 2017). Delays are von Reyn's minus the model's synaptic delay, so that
     the total delay to the GF matches theirs.
+
+    inverse_filter (M2 revision, 2026-12-12): von Reyn's components are GF *voltage*; used
+    directly as rates, the GF membrane smooths them, which erases the brief size signal of fast
+    looms. With inverse_filter=True the shapes are first passed through the inverse of the GF's
+    synaptic filter (tau_m, tau_syn), so that after the GF's membrane they reproduce the shape:
+    r = y + (tau_m + tau_syn) y' + tau_m tau_syn y''. y is smoothed with a fixed Gaussian
+    (smooth_ms) before differentiating, and negative rates are clipped to 0.
     """
 
     gain_lc4_hz: float
     gain_lplc2_hz: float
     synaptic_delay_ms: float = 1.8
+    inverse_filter: bool = False
+    tau_m_ms: float = 20.0
+    tau_syn_ms: float = 5.0
+    smooth_ms: float = 1.0
 
     def rates(self, loom: Loom, t_ms: np.ndarray, dt_ms: float) -> dict[str, np.ndarray]:
         th, thd = loom.theta(t_ms), loom.theta_dot(t_ms)
         v_shape = np.clip(velocity_exc(thd) - velocity_exc(0.0), 0.0, None)
         v_shape /= velocity_exc(np.inf) - velocity_exc(0.0)
         s_shape = size_exc(th) / 1.7 * (thd > 0)
+        if self.inverse_filter:
+            v_shape = inverse_psp_filter(v_shape, dt_ms, self.tau_m_ms, self.tau_syn_ms,
+                                         self.smooth_ms)  # fmt: skip
+            s_shape = inverse_psp_filter(s_shape, dt_ms, self.tau_m_ms, self.tau_syn_ms,
+                                         self.smooth_ms)  # fmt: skip
         d_v = max(DELAY_LC4_EXC - self.synaptic_delay_ms, 0.0)
         d_s = max(DELAY_SIZE_EXC - self.synaptic_delay_ms, 0.0)
         return {
             "LC4": self.gain_lc4_hz * delay(v_shape, d_v, dt_ms),
             "LPLC2": self.gain_lplc2_hz * delay(s_shape, d_s, dt_ms),
         }
+
+
+def inverse_psp_filter(
+    y: np.ndarray, dt_ms: float, tau_m_ms: float, tau_syn_ms: float, smooth_ms: float = 1.0
+) -> np.ndarray:
+    """Input rate shape r that drives a two-time-constant membrane to the voltage shape y.
+
+    For tau_syn g' = -g + tau_syn J and tau_m u' = -u + g, the input J giving u = y is
+    proportional to y + (tau_m + tau_syn) y' + tau_m tau_syn y''. y is smoothed with a
+    Gaussian of SD smooth_ms first (onset steps would otherwise become one-step spikes), and
+    the result is clipped at 0 (rates cannot be negative).
+    """
+    y = np.asarray(y, dtype=np.float64)
+    if smooth_ms > 0:
+        half = int(np.ceil(4 * smooth_ms / dt_ms))
+        k = np.exp(-0.5 * (np.arange(-half, half + 1) * dt_ms / smooth_ms) ** 2)
+        y = np.convolve(np.pad(y, half, mode="edge"), k / k.sum(), mode="valid")
+    d1 = np.gradient(y, dt_ms)
+    d2 = np.gradient(d1, dt_ms)
+    r = y + (tau_m_ms + tau_syn_ms) * d1 + tau_m_ms * tau_syn_ms * d2
+    return np.clip(r, 0.0, None)
