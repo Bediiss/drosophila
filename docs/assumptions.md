@@ -37,7 +37,7 @@ Last updated 2026-12-10 (end of M0 task 6). The approval dates are the owner's.
 | C4 | Histamine → −1 (histamine-gated chloride channels). | **assumed** | `signs.nt_sign` |
 | C5 | Dopamine, octopamine and serotonin → 0. They are neuromodulators, left out of fast dynamics. This differs from Shiu et al. 2024, who reportedly treated them as excitatory (to confirm in M1). | **assumed** | `signs.nt_sign` |
 | C6 | `unclear` or missing → 0, unless a literature override exists. | **assumed** | `signs.default` |
-| C7 | **PSI → acetylcholine (+1)**, overriding `unclear` (confidence 0.37). This also makes PSI→GF feedback (94 synapses) excitatory. | literature: Allen & Murphey 2007; Gorczyca & Hall 1984 | `signs.nt_overrides` |
+| C7 | **PSI → acetylcholine (+1)**, overriding `unclear` (confidence 0.37). This also makes PSI→GF feedback excitatory (94 synapses in our subgraph, 95 in neuPrint, all in `LTct` in the thorax). **Reviewed 2026-12-13, kept.** Physiology supports a cholinergic PSI: PSI → DLMn transmission needs the nicotinic receptor Dα7 (Fayyazuddin et al. 2006). The connectome's synapse-level classifier disagrees (on PSI's 95 synapses onto the GF: ACh 0.09, histamine 0.34, serotonin 0.30), which isn't plausible for this cell, so it's not used. No study we found records PSI → GF feedback physiologically, so its strength is unvalidated. It doesn't cause the GF bursts (`scripts/m2_psi_loop.py`; STATUS.md, "PSI → GF review"). | literature: Allen & Murphey 2007; Gorczyca & Hall 1984; Fayyazuddin et al. 2006 | `signs.nt_overrides` |
 | C8 | A neuron's sign applies to all its outgoing chemical synapses (Dale's principle). Co-transmission is ignored. | **assumed** | `assign_nt()` |
 
 ## D. Electrical synapses (literature layer)
@@ -91,6 +91,9 @@ Last updated 2026-12-10 (end of M0 task 6). The approval dates are the owner's.
 - Blagburn JM, Alexopoulos H, Davies JA, Bacon JP (1999). Null mutation in *shaking-B*
   eliminates electrical, but not chemical, synapses in the *Drosophila* giant fiber system:
   a structural study. *J Comp Neurol* 404:449–458.
+- Fayyazuddin A, Zaheer MA, Hiesinger PR, Bellen HJ (2006). The nicotinic acetylcholine
+  receptor Dα7 is required for an escape behavior in *Drosophila*. *PLoS Biol* 4(3):e63.
+  PMC1382016.
 - Gorczyca M, Hall JC (1984). Identification of a cholinergic synapse in the giant fiber
   pathway of *Drosophila* using conditional mutations of acetylcholine synthesis.
   *J Neurogenet*. (Verified from its title, abstract and the citing paper only.)

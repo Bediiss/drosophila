@@ -501,10 +501,8 @@ fixed 1 ms smoothing, clipped at 0, no new free parameters). The two-target fit 
   5–8 times, with TTMn, PSI and DLM output in step. One trial ran away (126 GF spikes;
   glutamate = +1 at r/v 14). These trials explain the odd averages (e.g. a 4.93 mV peak with
   LPLC2 silenced at r/v 14, and 4.0 TTMn spikes per trial).
-  - **Likely loop:** GF → PSI (electrical jump) → **PSI → GF, 94 excitatory synapses**,
-    excitatory only because of the PSI acetylcholine override (C7). At w_syn 0.55 mV, that's
-    about 52 mV of synaptic input to the GF per PSI spike.
-  - Other loops exist too: bursts also occur without electrical transmission.
+  - ~~Likely loop: GF → PSI → GF~~ **Ruled out 2026-12-13** (see "PSI → GF review" below).
+  - Bursts also occur without electrical transmission, so other loops are involved.
   - The real GF fires one or a few spikes per loom.
 - **Where this leaves M2:**
   - Every silencing direction holds under all three calibrations.
@@ -513,11 +511,28 @@ fixed 1 ms smoothing, clipped at 0, no new free parameters). The two-target fit 
   - **The remaining causes are structural, not parameters:**
     1. loom-driven inhibition is missing (ADR 0004: 9,461 inhibitory synapses onto the GF
        stay undriven);
-    2. excitatory feedback loops through the GF (PSI → GF) cause bursts once w_syn is raised.
+    2. GF bursts once w_syn is raised; the cause is not PSI → GF (see below) and is still open.
+
+### PSI → GF review (2026-12-13)
+
+- **The sign stays excitatory (C7 kept).** PSI → DLMn transmission needs the nicotinic
+  receptor Dα7 (Fayyazuddin et al. 2006), which supports a cholinergic PSI. The connectome's
+  synapse-level classifier calls PSI's synapses onto the GF mostly histamine/serotonin
+  (ACh 0.09), which isn't plausible here; we don't use it. No study we found records the
+  PSI → GF feedback physiologically, so its strength is unvalidated.
+- **It doesn't cause the bursts.** `scripts/m2_psi_loop.py` (commit f3a1006; output in
+  `data/runs/m2c/psi_loop.txt`) reran the m2c model with and without the 94 PSI → GF synapses,
+  200 trials × 5 loom speeds, same seeds. Burst trials (≥ 5 GF spikes): **9/1000 in both**;
+  P(GF) 0.197 in both; per-speed GF spike means differ by at most 0.01 per trial.
+  Reason: PSI fires on the GF's spike (electrical jump), its chemical input reaches the GF
+  1.8 ms later, while the GF is still refractory (2.2 ms), so it is dropped.
+- **Remaining candidates:** other excitatory loops through the GF's own targets, largest
+  DNp70 → GF (1,416 synapses), DNpe042 (494), PVLP122 (489), DNp103 (283), PVLP062 (281); or
+  the GF simply being driven hard for long stretches at w_syn 0.55 mV. Not investigated yet.
 
 ## In progress
 
-Nothing is half-written. Every change is committed. M2 revision 2 (inverse-filter encoder) has run. The next step needs an owner decision: loom-driven inhibition and the PSI -> GF loop (see "Next step").
+Nothing is half-written. Every change is committed. M2 revision 2 (inverse-filter encoder) has run. PSI → GF reviewed 2026-12-13 (sign kept, not the burst cause). The next step needs an owner decision on loom-driven inhibition (see "Next step").
 
 ## Decisions made
 
@@ -568,7 +583,8 @@ Then: ~~`scripts/download_data.py`~~ (done), ~~the GitHub Actions CI workflow~~ 
 **After two calibration revisions (2026-12-12), the next owner decision is structural:**
 - (a) drive the GF's missing inhibitory inputs, by expanding the subgraph upstream from the
   optic lobe or by giving inhibitory populations their own encoder;
-- (b) review the PSI → GF feedback sign (assumption C7) and the bursts it causes.
+- ~~(b) review the PSI → GF feedback sign (assumption C7) and the bursts it causes.~~
+  Done 2026-12-13: sign kept; PSI → GF is not the burst cause (see "PSI → GF review").
 
 **Decided 2026-12-12: option 1, extended.** Fit w_syn plus both encoder gains against two
 targets together: von Reyn 2017 GF voltage at r/v = 20 and 80 ms, and von Reyn 2014's GF
