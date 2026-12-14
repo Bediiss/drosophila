@@ -139,6 +139,100 @@ LIF parameters, read verbatim from `default_params` in `model.py`:
 
 ---
 
+## 6. Visual projection neuron (VPN) types feeding the GF's inhibition (M2 step 1, 2026-12-14)
+
+Purpose: decide which VPN types the inhibition expansion may drive with a loom, before the
+subgraph is touched. Data: `scripts/m2_vpn_paths.py` (output in `data/runs/m2_vpn/`).
+
+**Scope of the GF's inhibition.** Of 12,629 inhibitory synapses onto the GF, about 1,400
+synapse-equivalents carry visual signal within two steps. The rest is mostly antennal
+mechanosensory (Johnston's organ) and nerve-cord input, which a visual loom shouldn't drive.
+The top 17 inhibitory types carry 70% of the visual part: SAD073, PVLP010, PVLP024, CB3513,
+GNG300, CL038, LHAD1g1, SAD023, CL367, PVLP026, CB3544, PVLP100, PVLP027, PS001, PLP018,
+PVLP017, SAD013.
+
+### Classification
+
+Classes: **loom (data)** = a published recording shows a loom response; **non-loom** =
+published recordings show no loom response or a small-object/optic-flow preference (keep
+silent); **unknown** = no loom data we could read. "Drive" = summed effective drive onto the
+17 inhibitory types' cells (fraction of the target's input, summed over paths; LC4 = 2.92 for
+scale). "Feedback" = synapses from the central-brain circuit (subgraph v1 plus 2-hop
+intermediates) as % of the type's total input.
+
+| Type | Cells | Drive (net inhib. / disinhib.) | Feedback | Class | Evidence |
+|---|---|---|---|---|---|
+| LC12 | 498 | 1.74 / 0.10 | 6.6% | **unknown** (object motion) | Object-motion detector, "mostly independent of size" (secondary summary of a UC eScholarship thesis, not verified). No loom data read. |
+| LC17 | 353 | 0.04 / 0.09 (+0.08 sign 0) | 7.0% | **unknown** | No source read. |
+| LC16 | 182 | 0.03 / **0.14** | 7.7% | **loom (data)** | Wu et al. 2016 Fig. 12D: dark-loom response, larger for slower looms (r/v 550 ms tested); GCaMP6m, 10 Hz. |
+| LC18 | 208 | 0.52 / 0.01 | 3.8% | **non-loom** (abstract) | Klapoetke et al. 2022 abstract: detector for objects smaller than lens resolution. Full text paywalled; loom response not read. |
+| LC11 | 143 | 0.13 / 0.05 | 1.2% | **non-loom** | Wu et al. 2016 Fig. 12D: no response to any loom; strong to a 9° spot. |
+| LC15 | 126 | 0.16 / 0.03 | 2.5% | **non-loom** (weak evidence) | Bar/object-motion detector (same secondary summary as LC12, not verified). No loom data read. |
+| LPLC1 | 134 | 0.05 / 0.02 | 1.8% | **loom (data)** | Tanaka & Clark 2022 Fig. 3B: responds vigorously to dark expanding disks; tuned to collision geometry. GCaMP6f per Results text (Methods may say jGCaMP7b; unverified). |
+| LLPC1 | 285 | 0.12 / 0.10 | 1.4% | **unknown** | No source read. |
+| LPC1 | 224 | **2.63** / 0.02 | 3.9% | **unknown** (optic flow) | Isaacson et al. 2023 (bioRxiv) abstract: detects translational optic flow, regulates forward walking. Loom response not stated. |
+| *LC4 (ref.)* | 126 | 2.86 / 0.06 | 10.2% | in model | von Reyn 2017, Ache 2019 |
+| *LPLC2 (ref.)* | 185 | 0.21 / 0.08 | 15.6% | in model | Klapoetke 2017, von Reyn 2017 |
+| *LC6 (ref.)* | 124 | 0.01 / 0.00 | 1.3% | loom (data) | Wu et al. 2016 Fig. 12D; negligible drive onto these targets |
+
+All nine types are predicted cholinergic (excitatory).
+
+### Findings
+
+- **The two strongest new drivers aren't loom detectors as far as we know.** LPC1 (2.63) and
+  LC12 (1.74) together carry most of the new inhibitory drive. The literature describes them
+  as an optic-flow detector and an object-motion detector, with no loom data that we could
+  read. Under the "no assumed loom curve" rule they stay silent.
+- **The loom-responsive new types add little inhibition.** LPLC1's drive is small (0.05).
+  LC16's main route is **disinhibition** (0.14 against 0.03 net inhibition), so driving it
+  would mostly *excite* the GF.
+- **The routes are almost all direct (VPN → inhibitory GF input).** Intermediates missing from
+  v1 carry at most 0.27 for any type. LC4 already drives these inhibitory types directly (2.81)
+  in the current model.
+- **Feedback onto the new VPN types is low,** at 1–8% of their input, against 10% (LC4) and
+  16% (LPLC2). Treating them as feedforward population drives is justified.
+
+### Calcium kinetics against GF electrophysiology
+
+- The loom recordings above are calcium imaging: GCaMP6m at 10 Hz (Wu 2016) and GCaMP6f or
+  jGCaMP7b (Tanaka & Clark 2022). The GF targets come from whole-cell recordings at 10–40 ms
+  r/v.
+- A 10° → 90° loom takes about 104 ms at r/v 10 ms and 417 ms at r/v 40 ms. That's about 1
+  and 4 frames at 10 Hz, and shorter than the indicators' rise and decay times (tens to
+  hundreds of ms; Chen et al. 2013, not yet checked against the paper). Wu 2016 tested
+  r/v 550 ms only.
+- **Handling:** calcium data is used **only for classification** (responds to looms or not,
+  and the direction of any speed preference). It is never used for response time courses or
+  latencies. A loom-class type gets its time course from an electrophysiology-measured shape
+  (von Reyn 2017's LC4/LPLC2 components), tagged `assumed`, with a fitted gain. Deconvolving
+  GCaMP traces isn't viable at one to four frames per loom.
+
+### Gaps
+
+- **Klapoetke et al. 2022 (Neuron 110:1700–1711)** imaged 10 LC glomeruli with looms and
+  objects and most likely settles LC12, LC15, LC17 and LC18. Every open route we tried was
+  blocked (paywall, cookie walls). Getting the paper is the single biggest improvement to this
+  table.
+- **LLPC1** and LC17: no recordings found.
+
+### Sources (verification status)
+
+- Wu M, Nern A, Williamson WR, Morimoto MM, Reiser MB, Card GM, Rubin GM (2016). Visual
+  projection neurons in the *Drosophila* lobula link feature detection to distinct behavioral
+  programs. *eLife* 5:e21022. PMC5293491. **Verified (full text; figure images not read).**
+- Tanaka R, Clark DA (2022). Neural mechanisms to exploit positional geometry for collision
+  avoidance. *Curr Biol* 32(11):2357–2374.e6. doi:10.1016/j.cub.2022.04.023. PMC9177691.
+  **Verified (Results text; Methods not read).**
+- Klapoetke NC, Nern A, Rogers EM, Rubin GM, Reiser MB, Card GM (2022). A functionally ordered
+  visual feature map in the *Drosophila* brain. *Neuron* 110(10):1700–1711.
+  doi:10.1016/j.neuron.2022.02.013. **Verified (abstract only).**
+- Isaacson M, Eliason J, Nern A, Rogers E, Lott G, Tabachnik T, Rowell W, Edwards A, Korff W,
+  Rubin G, Branson K, Reiser M (2023). Small-field visual projection neurons detect
+  translational optic flow and support walking control. *bioRxiv*
+  doi:10.1101/2023.06.21.546024. **Verified (abstract only; preprint).**
+- LC12/LC15 object-motion descriptions: UC eScholarship item 0z859782 (authors not readable).
+  **Unverified** (secondary model summary of section titles).
+
 ## M2 results against these targets (2026-12-11)
 
 Full numbers are in `docs/STATUS.md` (M2) and `data/runs/m2/summary.json`.
