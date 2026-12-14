@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import torch
 
-from drosophila.sim.lif import LIFNetwork, LIFParams
+from drosophila.sim.lif import Background, LIFNetwork, LIFParams
 
 P = LIFParams()
 
@@ -58,9 +58,13 @@ def _driven_pair(silenced=None, seed=0, n_steps=400):
     # Neuron 0: Poisson every step (rate*dt = 1). Neuron 1: strongly driven by 0.
     net = LIFNetwork(csr(2, [(0, 1, 100.0)]))
     return net.run(
-        n_steps, seed=seed, poisson_targets=[0], poisson_rate_hz=10_000.0, silenced=silenced,
+        n_steps,
+        seed=seed,
+        poisson_targets=[0],
+        poisson_rate_hz=10_000.0,
+        silenced=silenced,
         record_v=[1],
-    )  # fmt: skip
+    )
 
 
 def test_reset_and_refractory_period():
@@ -217,3 +221,61 @@ def test_with_w_syn_keeps_poisson_kick():
     assert q.w_syn == 0.55
     assert q.poisson_weight == pytest.approx(P.poisson_weight)
     assert q.tau_m == P.tau_m and P.w_syn == 0.275  # original untouched
+
+
+def test_background_gives_requested_voltage_mean_and_sd():
+    """Free membranes (spikes blocked) driven by the OU current settle at mean mu_V and SD
+    sigma_V above rest (ADR 0006)."""
+    net = LIFNetwork(csr(3, []), P)
+    bg = Background(targets=(0, 1), mu_v_mv=3.0, sigma_v_mv=1.5)
+    _, rec = net.run(
+        20000, n_trials=20, seed=3, no_spike=[0, 1, 2], record_v=[0, 1, 2], background=bg
+    )
+    dv = rec.numpy()[2000:] - P.v_0  # after 200 ms
+    assert dv[..., :2].mean() == pytest.approx(3.0, rel=0.05)
+    assert dv[..., :2].std() == pytest.approx(1.5, rel=0.05)
+    assert np.all(dv[..., 2] == 0.0)  # neuron without background stays at rest
+
+
+def test_background_mu_scale_per_target():
+    net = LIFNetwork(csr(2, []), P)
+    bg = Background(targets=(0, 1), mu_v_mv=4.0, sigma_v_mv=0.5, mu_scale=(1.0, 0.5))
+    _, rec = net.run(10000, n_trials=10, seed=1, no_spike=[0, 1], record_v=[0, 1], background=bg)
+    m = (rec.numpy()[2000:] - P.v_0).mean(axis=(0, 1))
+    assert m[0] == pytest.approx(4.0, rel=0.05) and m[1] == pytest.approx(2.0, rel=0.05)
+
+
+def test_background_is_seeded_and_off_without_targets():
+    net = LIFNetwork(csr(2, [(0, 1, 2.0)]), P)
+    bg = Background(targets=(0,), mu_v_mv=6.0, sigma_v_mv=2.0)
+    r1, _ = net.run(5000, n_trials=3, seed=7, background=bg)
+    r2, _ = net.run(5000, n_trials=3, seed=7, background=bg)
+    assert len(r1.step) > 0
+    assert np.array_equal(r1.step, r2.step) and np.array_equal(r1.neuron, r2.neuron)
+    off, rec_off = net.run(500, seed=7, record_v=[0, 1])
+    empty, rec_empty = net.run(
+        500, seed=7, record_v=[0, 1], background=Background((), mu_v_mv=6.0, sigma_v_mv=2.0)
+    )
+    assert torch.equal(rec_off, rec_empty)
+
+
+def test_background_keeps_evolving_while_refractory():
+    """v is clamped during the refractory period, but I_bg is not frozen (no artificial
+    post-refractory rebound)."""
+    p = LIFParams(t_ref=20.0)
+    net = LIFNetwork(csr(1, []), p)
+    bg = Background(targets=(0,), mu_v_mv=10.0, sigma_v_mv=2.0)
+    res, rec = net.run(20000, n_trials=1, seed=2, record_v=[0], background=bg, record_bg=True)
+    spikes = res.step[res.neuron == 0]
+    assert len(spikes) > 5
+    trace = res.bg_trace[:, 0, 0]
+    s = int(spikes[1])
+    during = trace[s + 1 : s + p.ref_steps]
+    assert during.std() > 0.05  # changes during the refractory period
+    assert np.all(rec.numpy()[s + 1 : s + p.ref_steps, 0, 0] == p.v_rst)  # v clamped
+
+
+def test_background_rejects_mismatched_tau_m():
+    net = LIFNetwork(csr(1, []), P)
+    with pytest.raises(ValueError, match="tau_m"):
+        net.run(10, background=Background((0,), 1.0, 1.0, tau_m_ms=10.0))

@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from drosophila.experiments.loom import Circuit, first_spike_ms, run_loom
+from drosophila.experiments.loom import Circuit, background_targets, first_spike_ms, run_loom
 from drosophila.sim.encoder import LoomEncoder
 from drosophila.sim.stimulus import Loom
 
@@ -89,3 +89,38 @@ def test_spikes_per_trial(toy_circuit):
     run = _run(toy_circuit)
     counts = spikes_per_trial(run, toy_circuit.idx("DNp01"))
     assert counts.shape == (8,) and counts.min() >= 1
+
+
+def test_background_targets_are_central_interneurons_only():
+    """ADR 0006: never the GF, LC4/LPLC2, sensory or motor/efferent cells."""
+    nodes = pd.DataFrame(
+        {
+            "bodyId": [1, 2, 3, 4, 5, 6, 7, 8, 9],
+            "type": ["LC4", "LPLC2", "DNp01", "TTMn", "PSI", "CB3513", "DNp70", "JO-A", None],
+            "superclass": [
+                "visual_projection",
+                "visual_projection",
+                "descending_neuron",
+                "vnc_motor",
+                "vnc_efferent",
+                "cb_intrinsic",
+                "descending_neuron",
+                "cb_sensory",
+                None,
+            ],
+        }
+    )
+    edges = pd.DataFrame(
+        {
+            "bodyId_pre": [6],
+            "bodyId_post": [3],
+            "kind": ["chemical"],
+            "weight": pd.array([5], dtype="Int64"),
+            "sign": pd.array([1], dtype="Int64"),
+            "source": ["connectome"],
+            "citation": [None],
+        }
+    )
+    circ = Circuit.from_tables(nodes, edges)
+    got = sorted(int(circ.built.ids[i]) for i in background_targets(circ, nodes))
+    assert got == [6, 7, 9]  # CB3513, DNp70 (not the GF), the untyped orphan

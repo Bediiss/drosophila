@@ -9,6 +9,10 @@ Per step (same order as Brian2 in the reference model):
   4. Poisson input: v += poisson_weight for each event
   5. reset spiking neurons: v = v_rst, g = 0
 
+Optional background current (ADR 0006): an Ornstein-Uhlenbeck current I_bg enters the
+membrane equation, tau_m v' = -(v - v_0) + g + I_bg, for the chosen neurons. It evolves every
+step, including while a neuron is refractory (only v is clamped then).
+
 Input arriving at a refractory neuron (including one that spikes this step) is dropped, not
 stored: in Brian2, variables marked "(unless refractory)" get a conditional write on
 not_refractory, which also blocks synaptic and Poisson updates (ADR 0003).
@@ -65,6 +69,36 @@ class LIFParams:
         return a_m, a_s, c
 
 
+@dataclass(frozen=True)
+class Background:
+    """Ornstein-Uhlenbeck background current for neurons whose real input is mostly outside
+    the simulated circuit (ADR 0006, assumption G11).
+
+    tau_m v' = -(v - v_0) + g + I_bg, with tau_I I_bg' = -(I_bg - mu) + noise. For a free
+    membrane this gives a mean depolarisation mu_v_mv and a voltage SD sigma_v_mv:
+    Var(v) = sigma_I^2 tau_I / (tau_I + tau_m), so sigma_I = sigma_V sqrt((tau_I + tau_m) / tau_I).
+    mu_scale optionally scales mu per target (e.g. by missing-input fraction).
+    """
+
+    targets: tuple[int, ...]
+    mu_v_mv: float
+    sigma_v_mv: float
+    tau_ms: float = 5.0
+    tau_m_ms: float = 20.0
+    mu_scale: tuple[float, ...] | None = None
+
+    def sigma_current(self) -> float:
+        return self.sigma_v_mv * math.sqrt((self.tau_ms + self.tau_m_ms) / self.tau_ms)
+
+    def mu_per_target(self) -> np.ndarray:
+        mu = np.full(len(self.targets), self.mu_v_mv, dtype=np.float64)
+        if self.mu_scale is not None:
+            if len(self.mu_scale) != len(self.targets):
+                raise ValueError("mu_scale must have one value per target")
+            mu = mu * np.asarray(self.mu_scale, dtype=np.float64)
+        return mu
+
+
 @dataclass
 class SimResult:
     """Spikes as parallel arrays (one entry per spike)."""
@@ -76,6 +110,7 @@ class SimResult:
     n_neurons: int
     dt: float
     n_steps: int
+    bg_trace: np.ndarray | None = None  # (n_steps, n_trials, n_recorded_bg) I_bg in mV, if asked
 
     @property
     def t_ms(self) -> np.ndarray:
@@ -154,6 +189,8 @@ class LIFNetwork:
         v_init: torch.Tensor | None = None,
         g_init: torch.Tensor | None = None,
         record_v: list[int] | None = None,
+        background: Background | None = None,
+        record_bg: bool = False,
     ) -> tuple[SimResult, torch.Tensor | None]:
         """Simulate `n_steps` steps for `n_trials` independent trials.
 
@@ -169,6 +206,9 @@ class LIFNetwork:
             is lost. False stores synaptic input in g instead (sensitivity analysis; M2).
         record_v: neuron indices whose membrane potential is recorded at every step (after
         reset), returned as (n_steps, n_trials, len(record_v)).
+        background: optional OU background current for some neurons (ADR 0006).
+        record_bg: also record I_bg for the record_v neurons that get background
+            (SimResult.bg_trace), e.g. to check that it keeps evolving while refractory.
         """
         p = self.params
         n, b, dt = self.n, n_trials, p.dt
@@ -223,6 +263,24 @@ class LIFNetwork:
         if no_spike is not None and len(no_spike):
             blocked[torch.as_tensor(np.asarray(no_spike, dtype=np.int64))] = True
 
+        bg_idx = None
+        if background is not None and len(background.targets):
+            if background.tau_m_ms != p.tau_m:
+                raise ValueError("background.tau_m_ms must equal params.tau_m")
+            bg_idx = torch.as_tensor(np.asarray(background.targets, dtype=np.int64))
+            mu = torch.as_tensor(background.mu_per_target(), dtype=self.dtype)
+            a_i = math.exp(-dt / background.tau_ms)
+            s_i = background.sigma_current() * math.sqrt(1 - a_i**2)
+            # start each current in its stationary distribution
+            i_bg = mu + background.sigma_current() * torch.randn(
+                (b, len(bg_idx)), generator=gen, dtype=self.dtype
+            )
+        bg_rec, bg_rec_cols = None, None
+        if record_bg and bg_idx is not None and record_v is not None:
+            pos = {int(c): k for k, c in enumerate(bg_idx.tolist())}
+            bg_rec_cols = torch.as_tensor([pos[int(c)] for c in record_v if int(c) in pos])
+            bg_rec = torch.empty((n_steps, b, len(bg_rec_cols)), dtype=self.dtype)
+
         rec = None
         if record_v is not None:
             rec_idx = torch.as_tensor(record_v, dtype=torch.int64)
@@ -233,6 +291,17 @@ class LIFNetwork:
             # 1. exact update of non-refractory neurons
             free = (step - last_spike) >= ref_steps
             v_new = p.v_0 + (v - p.v_0) * a_m + g * c
+            if bg_idx is not None:
+                # background current: held constant over the step, enters like g, then evolves
+                # (also for refractory neurons, whose v is clamped below)
+                v_new[:, bg_idx] += i_bg * (1 - a_m)
+                i_bg = (
+                    mu
+                    + (i_bg - mu) * a_i
+                    + s_i * torch.randn(i_bg.shape, generator=gen, dtype=self.dtype)
+                )
+                if bg_rec is not None:
+                    bg_rec[step] = i_bg[:, bg_rec_cols]
             if self.gap is not None:
                 coupling = torch.sparse.mm(self.gap, v.T).T - v * self.gap_rowsum
                 v_new = v_new + dt * coupling / p.tau_m
@@ -289,6 +358,7 @@ class LIFNetwork:
             n_neurons=n,
             dt=dt,
             n_steps=n_steps,
+            bg_trace=None if bg_rec is None else bg_rec.numpy(),
         )
         return result, rec
 

@@ -86,6 +86,26 @@ def indegree_norm(n_ref: float, n0: float, path: str | Path | None = None) -> In
     return InDegreeNorm(table.set_index("bodyId")["in_full"], n_ref=n_ref, n0=n0)
 
 
+# Background input (ADR 0006) goes to central interneurons only.
+BACKGROUND_SUPERCLASSES = (
+    "cb_intrinsic",
+    "vnc_intrinsic",
+    "ascending_neuron",
+    "descending_neuron",
+    "visual_centrifugal",
+)
+
+
+def background_targets(circuit: Circuit, nodes: pd.DataFrame) -> list[int]:
+    """Network indices that get the background current (ADR 0006): central interneurons
+    (superclasses above, plus untyped orphan fragments), never the GF, LC4/LPLC2 (encoder-
+    driven), sensory neurons, or motor/efferent outputs (TTMn, PSI, DLMn and other MNs)."""
+    sc = nodes.set_index("bodyId")["superclass"].reindex(circuit.built.ids)
+    typ = nodes.set_index("bodyId")["type"].reindex(circuit.built.ids)
+    keep = (sc.isin(BACKGROUND_SUPERCLASSES) | (sc.isna() & typ.isna())) & (typ != GF_TYPE)
+    return [int(i) for i in np.nonzero(keep.to_numpy())[0]]
+
+
 @dataclass
 class LoomRun:
     result: SimResult
@@ -106,11 +126,13 @@ def run_loom(
     block_gf_spikes: bool = False,
     record_gf_vm: bool = False,
     drop_refractory_input: bool = True,
+    background=None,
 ) -> LoomRun:
     """Drive every LC4 and LPLC2 neuron with the encoder's rate for this loom.
 
     All neurons of a type get the same rate (a frontal loom seen by the whole population:
     a simplification, since LC4 and LPLC2 are retinotopic).
+    background: optional sim.lif.Background for central interneurons (ADR 0006).
     """
     p = circuit.params
     n_steps = round(duration_ms / p.dt)
@@ -135,6 +157,7 @@ def run_loom(
         no_spike=gf if block_gf_spikes else None,
         record_v=gf if record_gf_vm else None,
         drop_refractory_input=drop_refractory_input,
+        background=background,
     )
     vm = None if rec is None else rec.numpy() - p.v_0
     return LoomRun(res, t, vm, gf)
