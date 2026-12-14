@@ -658,9 +658,58 @@ interneurons are under-driven. ADR 0005's risk is confirmed: v1 holds only 5–1
 input, so LC input alone can't bring them to threshold. The next decision is about the missing
 background input, not delays or new VPN drive.
 
+### Interneuron drive diagnostic (2026-12-14)
+
+Owner asked three questions before any background-input plan; no model changes.
+`scripts/m2_interneuron_drive.py` on the step 3 main variant (N_ref 730, N0 311, w_syn 0.275 mV,
+NNLS encoder, GF spikes blocked, 20 trials). Output in `data/runs/m2_gate/interneuron_drive*`.
+
+**1. Loom-evoked depolarisation of the top-17 inhibitory types** (peak above rest, max over the
+type's cells; threshold gap 7.0 mV; per-trial peaks are the same within 0.1 mV except PVLP024,
+which reaches threshold):
+
+| Tier | Types (peak ΔV at gain 40 Hz) | Synapses onto GF |
+|---|---|---|
+| Near threshold | PVLP024 (5–7 mV, fires), CB3513 (5.0–5.7) | 323 (6%) |
+| Partly driven | PVLP010 (1.8–2.3), SAD023 (1.9–2.3), CB3544 (1.6–1.8), LHAD1g1 (1.5), GNG300 (1.1–1.2), PVLP026 (0.7–0.9) | 2,077 (40%) |
+| Barely driven (< 0.7 mV) | SAD073 (≤ 0.07), CL038, CL367, PS001, PLP018, PVLP027, PVLP100, PVLP017, SAD013 | 2,836 (54%) |
+
+At gain 20 Hz everything is about half these values. **Over half of the top-17's synapses onto
+the GF come from cells that LC4/LPLC2 barely reach**, including SAD073 (1,177 synapses, the
+largest), whose drive is mostly non-visual (step 1: 13.7% visual).
+
+**2. Inhibition ceiling.** The top-17 make 5,236 synapses onto the GF, against 11,198 from LC4 +
+LPLC2 (47%). Normalisation scales both equally. If all 48 cells added the same loom-locked
+spikes, a 30% inhibitory share at gain 20 Hz needs +0.6 spikes per cell (+5.7 Hz over the
+expansion) at r/v 10 and +1.4 (+3.3 Hz) at r/v 40; a 50% share needs +1.0 (+9.5 Hz) and +2.3
+(+5.5 Hz). **The ceiling isn't the bottleneck; recruiting the cells is.**
+
+**3. Missing input E/I** (full-CNS input minus the edges v1 models, by presynaptic transmitter:
+E = ACh; I = GABA + Glu + His; other = modulatory, unclear or unpredicted):
+
+| Group | Cells | Missing (median % of input) | E | I | of which Glu | Other | Cells E > I | Cells I > E |
+|---|---|---|---|---|---|---|---|---|
+| GF | 2 | 18% | 0.06 | 0.11 | 0.01 | 0.83 | 0 | 2 |
+| LC4/LPLC2 | 302 | 93% | 0.71 | 0.25 | 0.14 | 0.03 | 302 | 0 |
+| Top-17 inhibitory | 48 | 89% | 0.67 | 0.24 | 0.06 | 0.06 | 48 | 0 |
+| Rest of v1 | 747 | 95% | 0.57 | 0.36 | 0.08 | 0.06 | 607 | 140 |
+
+- The top-17 are uniformly E-heavy in their missing input (E 0.55–0.90 by type).
+- The rest of v1 is mixed: 140 of 747 cells are I-heavy (E − I down to −0.13 at P10). By the
+  owner's criterion, a single shared background rate split by transmitter would hyperpolarise
+  those cells, so a balanced, fluctuation-driven baseline is indicated.
+- The GF's small missing part is mostly unpredicted input (fragments).
+- If glutamate were excitatory (C3), 1,039 of 1,099 cells would be E-heavy.
+
+**Reading:** background input can bring the "partly driven" tier (40% of the top-17's GF
+synapses) close enough to threshold for the loom to recruit it. It won't make the "barely
+driven" tier (54%) loom-locked, because those cells get almost no loom signal in v1; their
+loom input, if any, comes through other visual pathways (step 1: e.g. LC12, LPC1). Owner
+decision pending.
+
 ## In progress
 
-Nothing is half-written; every change is committed. Input-scaling steps 1–3 are done (owner asked to stop after step 3). Next: owner decides how to supply the interneurons' missing background input (see "Input-scaling fix, steps 1–3").
+Nothing is half-written; every change is committed. Input-scaling steps 1–3 and the interneuron drive diagnostic are done. Next: owner picks the background-input design (see "Interneuron drive diagnostic").
 
 ## Decisions made
 
