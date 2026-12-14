@@ -3,6 +3,7 @@ import math
 import numpy as np
 import pytest
 import torch
+from scipy.signal import find_peaks
 
 from drosophila.sim import encoder as enc
 from drosophila.sim.lif import LIFNetwork
@@ -149,3 +150,67 @@ def test_inverse_filter_adds_drive_mainly_to_fast_looms():
     assert boost(8) > 1.5
     assert boost(140) < 1.1
     assert inv.rates(Loom(rv_ms=8, onset_ms=200), t, DT)["LPLC2"].min() >= 0
+
+
+def _loom_shapes(rv, dt=DT):
+    """von Reyn size and velocity shapes for a loom, as the encoder builds them."""
+    loom = Loom(rv_ms=rv, onset_ms=200)
+    t = np.arange(0, loom.onset_ms + loom.expansion_ms + 300, dt)
+    th, thd = loom.theta(t), loom.theta_dot(t)
+    size = enc.size_exc(th) / 1.7 * (thd > 0)
+    vel = np.clip(enc.velocity_exc(thd) - enc.velocity_exc(0.0), 0.0, None)
+    vel /= enc.velocity_exc(np.inf) - enc.velocity_exc(0.0)
+    stop = int(round((loom.onset_ms + loom.expansion_ms) / dt))
+    return size, vel, stop
+
+
+@pytest.mark.parametrize("rv", [10, 40])
+def test_nnls_deconvolution_has_no_post_stop_rebound(rv):
+    """The analytic inverse + clipping leaves a rebound after the loom stops (the membrane
+    voltage rises again); the regularised NNLS rate does not."""
+    tm, ts = 20.0, 5.0
+    for y in _loom_shapes(rv)[:2]:
+        stop = _loom_shapes(rv)[2]
+        r = enc.nnls_psp_deconvolve(y, DT)
+        assert r.min() >= 0
+        u = _membrane(r, DT, tm, ts)
+        assert u[stop + 20 :].max() <= u[stop] + 1e-6  # only decays after the stop
+        u_old = _membrane(enc.inverse_psp_filter(y, DT, tm, ts), DT, tm, ts)
+        assert u_old[stop + 20 :].max() > u_old[stop] + 0.1  # the artifact being fixed
+
+
+def test_nnls_deconvolution_matches_reachable_shapes():
+    """A voltage made by a smooth positive rate is matched by the NNLS rate's output."""
+    dt, tm, ts = DT, 20.0, 5.0
+    t = np.arange(0, 600, dt)
+    r0 = np.exp(-0.5 * ((t - 200) / 15.0) ** 2) + 0.5 * np.exp(-0.5 * ((t - 320) / 25.0) ** 2)
+    y = _membrane(r0, dt, tm, ts)
+    r1 = enc.nnls_psp_deconvolve(y, dt)
+    np.testing.assert_allclose(_membrane(r1, dt, tm, ts), y, atol=0.02 * y.max())
+
+
+@pytest.mark.parametrize("rv", [10, 40, 140])
+def test_nnls_rate_trace_itself_is_smooth(rv):
+    """The recovered rate is a smooth trace, not a comb of 1 ms spikes: total variation close
+    to a single bump's (2 x peak), no narrow (comb-like) peaks, and far less curvature than the
+    unregularised solution."""
+
+    def curvature(x):  # largest second difference relative to the peak, 1 ms bins
+        return np.abs(np.diff(x, 2)).max() / x.max()
+
+    for y in _loom_shapes(rv)[:2]:
+        rb = enc.nnls_psp_deconvolve(y, DT)[::10]  # 1 ms bins
+        assert np.abs(np.diff(rb)).sum() / rb.max() < 3.0
+        # a comb would show as 1 ms spikes: every clear peak (> 5% prominence) must be wide
+        _, props = find_peaks(rb, prominence=0.05 * rb.max(), width=0)
+        assert props["widths"].min() >= 3.0  # ms at half prominence
+        r0 = enc.nnls_psp_deconvolve(y, DT, smoothness=0.0)[::10]
+        assert curvature(rb) < 0.5 * curvature(r0)
+
+
+def test_encoder_method_names():
+    assert enc.LoomEncoder(1, 1).method == "none"
+    assert enc.LoomEncoder(1, 1, inverse_filter=True).method == "analytic"
+    assert enc.LoomEncoder(1, 1, inverse_filter="nnls").method == "nnls"
+    with pytest.raises(ValueError):
+        _ = enc.LoomEncoder(1, 1, inverse_filter="bogus").method

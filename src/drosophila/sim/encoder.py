@@ -14,9 +14,11 @@ attribute the GF size component to LPLC2, so our encoder drives LPLC2 with it.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.optimize import nnls
 
 from drosophila.sim.stimulus import Loom, delay
 
@@ -83,26 +85,51 @@ class LoomEncoder:
     synaptic filter (tau_m, tau_syn), so that after the GF's membrane they reproduce the shape:
     r = y + (tau_m + tau_syn) y' + tau_m tau_syn y''. y is smoothed with a fixed Gaussian
     (smooth_ms) before differentiating, and negative rates are clipped to 0.
+
+    The clipping leaves an artifact: when the loom stops, the shape drops abruptly, the
+    analytic inverse gives a negative dip then a positive rebound, and only the rebound
+    survives, as a spurious LC burst after the loom stops. inverse_filter="nnls" (2026-12-14)
+    replaces it with a regularised non-negative deconvolution (`nnls_psp_deconvolve`): the
+    smooth non-negative rate whose filtered output best matches the shape. True and
+    "analytic" keep the old method, so earlier runs (data/runs/m2c) still reproduce.
     """
 
     gain_lc4_hz: float
     gain_lplc2_hz: float
     synaptic_delay_ms: float = 1.8
-    inverse_filter: bool = False
+    inverse_filter: bool | str = False  # False, True / "analytic", or "nnls"
     tau_m_ms: float = 20.0
     tau_syn_ms: float = 5.0
-    smooth_ms: float = 1.0
+    smooth_ms: float = 1.0  # analytic method only
+    nnls_bin_ms: float = 1.0  # nnls method only
+    nnls_smoothness: float = 0.1  # nnls method only: weight of the second-difference penalty
+
+    @property
+    def method(self) -> str:
+        """'none', 'analytic' or 'nnls'."""
+        if self.inverse_filter in (False, None, "none"):
+            return "none"
+        if self.inverse_filter in (True, "analytic"):
+            return "analytic"
+        if self.inverse_filter == "nnls":
+            return "nnls"
+        raise ValueError(f"unknown inverse_filter {self.inverse_filter!r}")
 
     def rates(self, loom: Loom, t_ms: np.ndarray, dt_ms: float) -> dict[str, np.ndarray]:
         th, thd = loom.theta(t_ms), loom.theta_dot(t_ms)
         v_shape = np.clip(velocity_exc(thd) - velocity_exc(0.0), 0.0, None)
         v_shape /= velocity_exc(np.inf) - velocity_exc(0.0)
         s_shape = size_exc(th) / 1.7 * (thd > 0)
-        if self.inverse_filter:
+        if self.method == "analytic":
             v_shape = inverse_psp_filter(v_shape, dt_ms, self.tau_m_ms, self.tau_syn_ms,
                                          self.smooth_ms)  # fmt: skip
             s_shape = inverse_psp_filter(s_shape, dt_ms, self.tau_m_ms, self.tau_syn_ms,
                                          self.smooth_ms)  # fmt: skip
+        elif self.method == "nnls":
+            kw = dict(tau_m_ms=self.tau_m_ms, tau_syn_ms=self.tau_syn_ms,
+                      bin_ms=self.nnls_bin_ms, smoothness=self.nnls_smoothness)  # fmt: skip
+            v_shape = nnls_psp_deconvolve(v_shape, dt_ms, **kw)
+            s_shape = nnls_psp_deconvolve(s_shape, dt_ms, **kw)
         d_v = max(DELAY_LC4_EXC - self.synaptic_delay_ms, 0.0)
         d_s = max(DELAY_SIZE_EXC - self.synaptic_delay_ms, 0.0)
         return {
@@ -130,3 +157,65 @@ def inverse_psp_filter(
     d2 = np.gradient(d1, dt_ms)
     r = y + (tau_m_ms + tau_syn_ms) * d1 + tau_m_ms * tau_syn_ms * d2
     return np.clip(r, 0.0, None)
+
+
+def psp_kernel(n_bins: int, bin_ms: float, tau_m_ms: float, tau_syn_ms: float) -> np.ndarray:
+    """Voltage response per bin to a unit-area input in one bin, for tau_syn g' = -g + J and
+    tau_m u' = -u + g. Area 1, so a constant input r gives u = r (same scale as the analytic
+    inverse)."""
+    t = (np.arange(n_bins) + 0.5) * bin_ms
+    return (np.exp(-t / tau_m_ms) - np.exp(-t / tau_syn_ms)) / (tau_m_ms - tau_syn_ms) * bin_ms
+
+
+_NNLS_CACHE: dict[str, np.ndarray] = {}
+
+
+def nnls_psp_deconvolve(
+    y: np.ndarray,
+    dt_ms: float,
+    *,
+    tau_m_ms: float = 20.0,
+    tau_syn_ms: float = 5.0,
+    bin_ms: float = 1.0,
+    smoothness: float = 0.1,
+    tail_ms: float = 150.0,
+) -> np.ndarray:
+    """Smooth non-negative input rate r whose PSP-filtered output best matches y.
+
+    Solves min ||K r - y||^2 + smoothness * ||D2 r||^2 subject to r >= 0, where K convolves
+    with `psp_kernel` and D2 is the second difference, on bins of bin_ms (default 1 ms) over
+    the support of y plus tail_ms. The penalty keeps r a smooth trace rather than a comb of
+    1 ms spikes, which would synchronise the Poisson-driven LC cells into volleys. No clipping
+    is needed, so there is no rebound when y drops (the old analytic method's artifact). r is
+    returned on the original dt grid by linear interpolation. Results are cached by input.
+    """
+    y = np.asarray(y, dtype=np.float64)
+    key = hashlib.sha1(
+        y.tobytes() + np.array([dt_ms, tau_m_ms, tau_syn_ms, bin_ms, smoothness, tail_ms]).tobytes()
+    ).hexdigest()
+    if key in _NNLS_CACHE:
+        return _NNLS_CACHE[key].copy()
+    k = max(int(round(bin_ms / dt_ms)), 1)
+    n = len(y) // k
+    yb = y[: n * k].reshape(n, k).mean(axis=1)
+    out = np.zeros_like(y)
+    nz = np.nonzero(yb > 1e-9)[0]
+    if nz.size:
+        a = max(nz[0] - 5, 0)
+        b = min(nz[-1] + int(round(tail_ms / bin_ms)), n)
+        m = b - a
+        h = psp_kernel(m, bin_ms, tau_m_ms, tau_syn_ms)
+        rows = np.arange(m)[:, None] - np.arange(m)[None, :]
+        kmat = np.where(rows >= 0, h[np.clip(rows, 0, None)], 0.0)
+        d2 = np.zeros((max(m - 2, 0), m))
+        i = np.arange(m - 2)
+        d2[i, i], d2[i, i + 1], d2[i, i + 2] = 1.0, -2.0, 1.0
+        a_mat = np.vstack([kmat, np.sqrt(smoothness) * d2])
+        rhs = np.concatenate([yb[a:b], np.zeros(d2.shape[0])])
+        r, _ = nnls(a_mat, rhs, maxiter=50 * m)
+        rb = np.zeros(n)
+        rb[a:b] = r
+        out = np.interp(np.arange(len(y)) * dt_ms, (np.arange(n) + 0.5) * bin_ms, rb)
+        out[out < 0] = 0.0
+    _NNLS_CACHE[key] = out
+    return out.copy()
