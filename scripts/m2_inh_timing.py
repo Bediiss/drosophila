@@ -4,7 +4,11 @@ Usage: uv run python scripts/m2_inh_timing.py [trials] [encoder] [config.json]
        defaults 100, analytic. encoder: analytic (m2c as fitted) or nnls (regularised
        deconvolution, 2026-12-14). config.json (optional) overrides the m2c model: keys
        gain_lc4_hz, gain_lplc2_hz, n_ref, n0 (in-degree normalisation, ADR 0005; w_syn then
-       stays at Shiu's 0.275 mV), tag, out_dir.
+       stays at Shiu's 0.275 mV), tag, out_dir; background {mu_v_mv, sigma_v_mv} (ADR 0006,
+       central interneurons), onset_ms (default 200), baseline_ms (default 200: the window
+       before onset used as the tonic baseline). With background, every group's drive is also
+       reported above its pre-loom baseline, the GF's baseline shift is logged, and the
+       top-17 inhibitory types' loom-evoked rate change is written to inh_recruit<tag>.csv.
 
 Runs the m2c model (inverse-filter encoder, fitted w_syn, calibrated electrical jump) on
 subgraph v1 at r/v 10 and 40 ms, with GF spikes blocked so its input stays linear (no
@@ -35,9 +39,14 @@ import pandas as pd  # noqa: E402
 from scipy.signal import lfilter  # noqa: E402
 
 from drosophila.connectome.cache import REPO_ROOT  # noqa: E402
-from drosophila.experiments.loom import Circuit, indegree_norm, run_loom  # noqa: E402
+from drosophila.experiments.loom import (  # noqa: E402
+    Circuit,
+    background_targets,
+    indegree_norm,
+    run_loom,
+)
 from drosophila.sim.encoder import LoomEncoder  # noqa: E402
-from drosophila.sim.lif import LIFParams  # noqa: E402
+from drosophila.sim.lif import Background, LIFParams  # noqa: E402
 from drosophila.sim.stimulus import Loom  # noqa: E402
 
 RUN = REPO_ROOT / "data/runs/m2c"
@@ -71,6 +80,19 @@ def main() -> int:
     circ = Circuit.from_tables(nodes, edges, p, electrical_kick_mv=kick, norm=norm)
     ranked = pd.read_csv(REPO_ROOT / "data/runs/m2_vpn/inhibitory_inputs_ranked.csv", index_col=0)
     major = set(ranked.index[:17])
+    onset = float(over.get("onset_ms", 200))
+    base_ms = float(over.get("baseline_ms", 200))
+    bg = None
+    if "background" in over:
+        b = over["background"]
+        bg = Background(
+            tuple(background_targets(circ, nodes)), float(b["mu_v_mv"]), float(b["sigma_v_mv"])
+        )
+        print(
+            f"background: mu_V {bg.mu_v_mv} mV, sigma_V {bg.sigma_v_mv} mV, "
+            f"{len(bg.targets)} central interneurons"
+        )
+    recruit = []
 
     gf_ids = set(nodes.query("type == 'DNp01'").bodyId)
     to_gf = edges[edges.bodyId_post.isin(gf_ids) & (edges.kind == "chemical")]
@@ -119,7 +141,7 @@ def main() -> int:
     a_m = np.exp(-p.dt / p.tau_m)
     rows, curves = [], {}
     for i, rv in enumerate(RV_MS):
-        loom = Loom(rv_ms=rv, start_deg=10, stop_deg=90, onset_ms=200)
+        loom = Loom(rv_ms=rv, start_deg=10, stop_deg=90, onset_ms=onset)
         dur = loom.onset_ms + loom.expansion_ms + TAIL_MS
         run = run_loom(
             circ,
@@ -130,6 +152,7 @@ def main() -> int:
             seed=9100 + i,
             block_gf_spikes=True,
             record_gf_vm=True,
+            background=bg,
         )
         r = run.result
         n = r.n_steps
@@ -142,7 +165,39 @@ def main() -> int:
         g = lfilter([1.0], [1.0, -a_s], x / trials, axis=1)  # mean g per GF, mV
         v = lfilter([1 - a_m], [1.0, -a_m], g, axis=1)  # each group's share of Vm
         t = np.arange(n) * p.dt - loom.collision_ms
-        curves[rv] = (t, g, v, run.gf_vm.mean(axis=(1, 2)))
+        t_abs = np.arange(n) * p.dt
+        bwin = (t_abs >= onset - base_ms) & (t_abs < onset)
+        base = g[:, bwin].mean(axis=1)
+        vm_mean = run.gf_vm.mean(axis=(1, 2))
+        gf_base = float(vm_mean[bwin].mean())
+        print(
+            f"r/v {rv}: GF baseline (pre-loom mean Vm re rest) {gf_base:+.2f} mV; "
+            f"tonic drive by group (mV): " + ", ".join(f"{x:+.3f}" for x in base)
+        )
+        raw = g.copy()
+        g = g - base[:, None]  # drive above the tonic pre-loom baseline
+        curves[rv] = (t, g, v, vm_mean - gf_base)
+        # loom-evoked recruitment of the top-17 inhibitory types: rate during the expansion
+        # minus the pre-loom rate
+        lwin_steps = (onset / p.dt, (onset + loom.expansion_ms) / p.dt)
+        bwin_steps = ((onset - base_ms) / p.dt, onset / p.dt)
+        for tname in sorted(major):
+            cells = np.array(circ.idx(tname))
+            sel = np.isin(r.neuron, cells)
+            st = r.step[sel]
+            n_l = np.sum((st >= lwin_steps[0]) & (st < lwin_steps[1]))
+            n_b = np.sum((st >= bwin_steps[0]) & (st < bwin_steps[1]))
+            rate_l = n_l / trials / len(cells) / (loom.expansion_ms / 1000)
+            rate_b = n_b / trials / len(cells) / (base_ms / 1000)
+            recruit.append(
+                {
+                    "rv_ms": rv,
+                    "type": tname,
+                    "baseline_hz": rate_b,
+                    "loom_hz": rate_l,
+                    "delta_hz": rate_l - rate_b,
+                }
+            )
         # How often do the presynaptic cells of each group fire?
         cnt = np.bincount(r.neuron, minlength=lut_g.size) / trials
         for k, gname in enumerate(groups):
@@ -167,8 +222,16 @@ def main() -> int:
                     "t_peak_rel_coll_ms": float(t[pk]),
                     "t_onset10_rel_coll_ms": float(t[on]),
                     "area_mV_ms": float(y[win].sum() * p.dt),
+                    "tonic_baseline_mV": float(
+                        (
+                            raw[k]
+                            if k < len(groups)
+                            else (raw[:3].sum(0) if k == len(groups) else raw[3:].sum(0))
+                        )[bwin].mean()
+                    ),
                 }
             )
+        rows.append({"rv_ms": rv, "group": "GF baseline shift", "peak_mV": gf_base})
         # Is inhibition a scaled, lagged copy of LC4? Best lag by cross-correlation.
         a, b = g[0][win], -inh[win]
         lags = np.arange(0, round(60 / p.dt))
@@ -190,7 +253,7 @@ def main() -> int:
             }
         )
         # check: rebuilt voltage vs recorded voltage (both GF spikes blocked)
-        vm = curves[rv][3]
+        vm = vm_mean
         err = float(np.max(np.abs(v.sum(0) - vm)))
         print(
             f"r/v {rv}: expansion {loom.expansion_ms:.0f} ms; rebuilt vs recorded Vm, max "
@@ -200,6 +263,13 @@ def main() -> int:
     pd.set_option("display.width", 250)
     print(df.round(2).to_string(index=False))
     df.to_csv(run_dir / f"inh_timing{tag}.csv", index=False)
+    rc = pd.DataFrame(recruit)
+    rc.to_csv(run_dir / f"inh_recruit{tag}.csv", index=False)
+    print(
+        rc.pivot_table(index="type", columns="rv_ms", values=["baseline_hz", "loom_hz", "delta_hz"])
+        .round(2)
+        .to_string()
+    )
 
     fig, axes = plt.subplots(2, 2, figsize=(10, 6), sharex="col")
     colors = ["#2a6fdb", "#5aa9e6", "#9bc53d", "#d1495b", "#edae49"]
@@ -209,7 +279,7 @@ def main() -> int:
         for k, gname in enumerate(groups):
             axes[0, c].plot(t[sel], g[k][sel], color=colors[k], lw=1.5, label=gname)
         axes[0, c].plot(t[sel], g.sum(0)[sel], color="#333333", lw=1.5, ls="--", label="net")
-        axes[1, c].plot(t[sel], vm[sel], color="#333333", lw=1.5, label="recorded Vm")
+        axes[1, c].plot(t[sel], vm[sel], color="#333333", lw=1.5, label="recorded Vm re baseline")
         axes[1, c].plot(t[sel], v[:3].sum(0)[sel], color="#2a6fdb", lw=1.2, label="exc share")
         axes[1, c].plot(t[sel], v[3:].sum(0)[sel], color="#d1495b", lw=1.2, label="inh share")
         axes[0, c].set_title(f"r/v = {rv} ms")
