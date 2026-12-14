@@ -1,7 +1,10 @@
 """M2 step 4 diagnostic: timing, waveform and size of the synaptic input reaching the GF (v1).
 
-Usage: uv run python scripts/m2_inh_timing.py [trials] [encoder]   (defaults 100, analytic)
-       encoder: analytic (m2c as fitted) or nnls (regularised deconvolution, 2026-12-14)
+Usage: uv run python scripts/m2_inh_timing.py [trials] [encoder] [config.json]
+       defaults 100, analytic. encoder: analytic (m2c as fitted) or nnls (regularised
+       deconvolution, 2026-12-14). config.json (optional) overrides the m2c model: keys
+       gain_lc4_hz, gain_lplc2_hz, n_ref, n0 (in-degree normalisation, ADR 0005; w_syn then
+       stays at Shiu's 0.275 mV), tag, out_dir.
 
 Runs the m2c model (inverse-filter encoder, fitted w_syn, calibrated electrical jump) on
 subgraph v1 at r/v 10 and 40 ms, with GF spikes blocked so its input stays linear (no
@@ -21,6 +24,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 import matplotlib
 
@@ -31,7 +35,7 @@ import pandas as pd  # noqa: E402
 from scipy.signal import lfilter  # noqa: E402
 
 from drosophila.connectome.cache import REPO_ROOT  # noqa: E402
-from drosophila.experiments.loom import Circuit, run_loom  # noqa: E402
+from drosophila.experiments.loom import Circuit, indegree_norm, run_loom  # noqa: E402
 from drosophila.sim.encoder import LoomEncoder  # noqa: E402
 from drosophila.sim.lif import LIFParams  # noqa: E402
 from drosophila.sim.stimulus import Loom  # noqa: E402
@@ -45,6 +49,10 @@ def main() -> int:
     trials = int(sys.argv[1]) if len(sys.argv) > 1 else 100
     method = sys.argv[2] if len(sys.argv) > 2 else "analytic"
     tag = "" if method == "analytic" else f"_{method}"
+    over = json.loads(Path(sys.argv[3]).read_text(encoding="utf-8")) if len(sys.argv) > 3 else {}
+    run_dir = REPO_ROOT / over.get("out_dir", "data/runs/m2c")
+    run_dir.mkdir(parents=True, exist_ok=True)
+    tag = over.get("tag", tag)
     sub = REPO_ROOT / "data/processed/escape_subgraph"
     nodes = pd.read_parquet(sub / "nodes.parquet")
     edges = pd.read_parquet(sub / "edges.parquet")
@@ -52,16 +60,23 @@ def main() -> int:
     kick = json.loads((RUN / "summary.json").read_text(encoding="utf-8"))["electrical_calibration"][
         "chosen_kick_mv"
     ]
-    enc = LoomEncoder(cal["gain_lc4_hz"], cal["gain_lplc2_hz"], inverse_filter=method)
-    p = LIFParams().with_w_syn(float(cal["w_syn_mv"]))
-    circ = Circuit.from_tables(nodes, edges, p, electrical_kick_mv=kick)
+    norm = None
+    if "n_ref" in over:  # in-degree normalised model, w_syn pinned at Shiu's value
+        norm = indegree_norm(over["n_ref"], over["n0"])
+        p = LIFParams()
+        enc = LoomEncoder(over["gain_lc4_hz"], over["gain_lplc2_hz"], inverse_filter=method)
+    else:
+        p = LIFParams().with_w_syn(float(cal["w_syn_mv"]))
+        enc = LoomEncoder(cal["gain_lc4_hz"], cal["gain_lplc2_hz"], inverse_filter=method)
+    circ = Circuit.from_tables(nodes, edges, p, electrical_kick_mv=kick, norm=norm)
     ranked = pd.read_csv(REPO_ROOT / "data/runs/m2_vpn/inhibitory_inputs_ranked.csv", index_col=0)
     major = set(ranked.index[:17])
 
     gf_ids = set(nodes.query("type == 'DNp01'").bodyId)
     to_gf = edges[edges.bodyId_post.isin(gf_ids) & (edges.kind == "chemical")]
     to_gf = to_gf[to_gf.sign != 0]
-    w = (to_gf.weight * to_gf.sign * p.w_syn).groupby(to_gf.bodyId_pre).sum() / len(gf_ids)
+    scale = 1.0 if norm is None else norm.factor(to_gf.bodyId_post).to_numpy()
+    w = (to_gf.weight * to_gf.sign * p.w_syn * scale).groupby(to_gf.bodyId_pre).sum() / len(gf_ids)
     typ = to_gf.drop_duplicates("bodyId_pre").set_index("bodyId_pre").type_pre
 
     def group(b):
@@ -184,7 +199,7 @@ def main() -> int:
     df = pd.DataFrame(rows)
     pd.set_option("display.width", 250)
     print(df.round(2).to_string(index=False))
-    df.to_csv(RUN / f"inh_timing{tag}.csv", index=False)
+    df.to_csv(run_dir / f"inh_timing{tag}.csv", index=False)
 
     fig, axes = plt.subplots(2, 2, figsize=(10, 6), sharex="col")
     colors = ["#2a6fdb", "#5aa9e6", "#9bc53d", "#d1495b", "#edae49"]
@@ -212,7 +227,7 @@ def main() -> int:
         fontsize=10,
     )
     fig.tight_layout()
-    fig.savefig(RUN / f"inh_timing{tag}.png", dpi=130)
+    fig.savefig(run_dir / f"inh_timing{tag}.png", dpi=130)
     return 0
 
 

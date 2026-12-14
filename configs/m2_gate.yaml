@@ -1,0 +1,23 @@
+# M2 input scaling, step 3: firing-rate gate with in-degree normalisation (ADR 0005).
+# Usage: uv run python scripts/m2_rate_gate.py configs/m2_gate.yaml
+# w = sign x count x w_syn x N_ref / (N_in_full + N0); w_syn pinned at Shiu's 0.275 mV.
+# N_in_full: body-stats `post` (scripts/indegree_table.py). Reference values from the same
+# table (2026-12-14): central brain (cb_intrinsic) median 730, P10 311; all annotated
+# neurons median 364 (2.0x lower, so it is a sensitivity variant, owner rule).
+
+subgraph_dir: data/processed/escape_subgraph
+trials: 20
+rv_ms: [10, 40]
+tail_ms: 300
+gains_hz: [10, 20, 40, 80]     # LC4 x LPLC2 grid for the main variant; diagonal for the rest
+encoder: nnls
+electrical_kick_mv: 8.0        # m2c's value; irrelevant here, GF spikes are blocked
+
+norm:
+  main: {n_ref: 730, n0: 311}
+  sensitivity:
+    - {name: n_ref_whole_cns, n_ref: 364, n0: 311}
+    - {name: n0_half, n_ref: 730, n0: 156}
+    - {name: n0_double, n_ref: 730, n0: 622}
+
+output_dir: data/runs/m2_gate
