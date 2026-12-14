@@ -860,6 +860,32 @@ remaining gaps are (1) a speed-dependent post-peak suppression at fast looms and
 voltage-to-spiking relation of the GF. Next: evaluate intrinsic/presynaptic mechanisms (owner's
 list) and the GF's own fluctuations/threshold. Owner decision pending.
 
+### Sanity checks before the GF threshold/noise sweep (2026-12-15)
+
+- **Early peak at r/v 10 (−17 vs −10 ms)** — `scripts/m2_peak_timing_check.py` (linear GF
+  filter of the encoder rates, no network):
+  - The cause is **not** the NNLS smoothness penalty: λ from 0 to 1 moves the predicted peak
+    by < 0.5 ms (LC4 part −16.5 → −16.0 ms at r/v 10).
+  - The cause is **not** an encoder latency offset: raw von Reyn shapes used as rates put the
+    LC4 part at +2.3 ms against his +0.8 ms.
+  - **It is the deconvolution fitting across von Reyn's instantaneous drop at the loom stop.**
+    No causal 20 ms membrane can follow a step, so least squares ends the LC drive 8–12 ms
+    early (LC4 rate stops at −17.9 ms at r/v 10) to avoid a long post-step overshoot. The same
+    shift appears at r/v 40 (LC4 part −46 vs his −29 ms) and 80 (−86.5 vs −69 ms).
+  - Possible fix (not applied): leave a short window after each loom stop out of the
+    deconvolution's error.
+- **Coverage of the GF's inhibitory inputs** — `scripts/m2_inh_coverage_check.py` (MaleCNS bulk,
+  same sign rule, ≥ 5 synapses per connection):
+  - 287 bodies qualify against 284 in v1. The 3 extra (353 synapses, labelled histamine) are
+    bodies annotated **Glia** (2) and **Unimportant** (1), not neurons.
+  - **v1 holds every neuron with ≥ 5 inhibitory synapses onto the GF**, so the 3-hop
+    negative finding stands.
+  - Inhibitory synapses in weaker (< 5) connections: 493 (1.1% of the GF's input).
+  - Sign-0 input: 6,515 synapses (15%), almost all "unclear" from unannotated fragments (5,877
+    synapses from 4,277 unannotated bodies; only 568 in ≥ 5 connections). Typed ones: PSI (95,
+    overridden to ACh) and a few serotonin-predicted ANs/DNs. None has a per-body GABA, Glu or
+    His prediction.
+
 ## In progress
 
 Nothing is half-written; every change is committed. 3-hop query and the baseline 2-gain fit are done. Next: owner picks which mechanism to evaluate (see "Baseline 2-gain fit on normalised v1").
