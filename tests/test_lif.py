@@ -279,3 +279,38 @@ def test_background_rejects_mismatched_tau_m():
     net = LIFNetwork(csr(1, []), P)
     with pytest.raises(ValueError, match="tau_m"):
         net.run(10, background=Background((0,), 1.0, 1.0, tau_m_ms=10.0))
+
+
+def test_per_neuron_threshold_applies_only_to_that_neuron():
+    """ADR 0007: neuron 0 gets threshold rest + 4 mV, neuron 1 keeps the default (rest + 7)."""
+    net = LIFNetwork(csr(2, []), P)
+    v0 = torch.tensor([[P.v_0 + 5.0, P.v_0 + 5.0]], dtype=torch.float64)
+    res, _ = net.run(3, v_init=v0, v_th_mv={0: P.v_0 + 4.0})
+    assert list(res.neuron) == [0]  # 5 mV above rest crosses 4 but not 7
+
+
+def test_several_backgrounds_apply_to_their_own_targets():
+    net = LIFNetwork(csr(3, []), P)
+    bgs = [Background((0,), 3.0, 0.5), Background((1,), 0.0, 1.0)]
+    _, rec = net.run(
+        20000, n_trials=20, seed=4, no_spike=[0, 1, 2], record_v=[0, 1, 2], background=bgs
+    )
+    dv = rec.numpy()[2000:] - P.v_0
+    assert dv[..., 0].mean() == pytest.approx(3.0, rel=0.05)
+    assert dv[..., 0].std() == pytest.approx(0.5, rel=0.05)
+    assert abs(dv[..., 1].mean()) < 0.05 and dv[..., 1].std() == pytest.approx(1.0, rel=0.05)
+    assert np.all(dv[..., 2] == 0.0)
+
+
+def test_overlapping_backgrounds_rejected():
+    net = LIFNetwork(csr(2, []), P)
+    with pytest.raises(ValueError, match="overlap"):
+        net.run(10, background=[Background((0,), 1.0, 1.0), Background((0, 1), 1.0, 1.0)])
+
+
+def test_single_background_in_a_list_matches_plain_background():
+    net = LIFNetwork(csr(2, [(0, 1, 2.0)]), P)
+    bg = Background((0,), 6.0, 2.0)
+    r1, _ = net.run(3000, n_trials=2, seed=9, background=bg)
+    r2, _ = net.run(3000, n_trials=2, seed=9, background=[bg])
+    assert np.array_equal(r1.step, r2.step) and np.array_equal(r1.neuron, r2.neuron)

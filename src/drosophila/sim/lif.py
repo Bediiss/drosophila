@@ -21,6 +21,7 @@ not_refractory, which also blocks synaptic and Poisson updates (ADR 0003).
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -189,8 +190,9 @@ class LIFNetwork:
         v_init: torch.Tensor | None = None,
         g_init: torch.Tensor | None = None,
         record_v: list[int] | None = None,
-        background: Background | None = None,
+        background: Background | Sequence[Background] | None = None,
         record_bg: bool = False,
+        v_th_mv: dict[int, float] | None = None,
     ) -> tuple[SimResult, torch.Tensor | None]:
         """Simulate `n_steps` steps for `n_trials` independent trials.
 
@@ -206,7 +208,10 @@ class LIFNetwork:
             is lost. False stores synaptic input in g instead (sensitivity analysis; M2).
         record_v: neuron indices whose membrane potential is recorded at every step (after
         reset), returned as (n_steps, n_trials, len(record_v)).
-        background: optional OU background current for some neurons (ADR 0006).
+        background: optional OU background current for some neurons (ADR 0006); one
+            Background or several with disjoint targets (e.g. interneurons and the GF, ADR 0007).
+        v_th_mv: optional per-neuron spike thresholds (mV), {index: threshold}; all others keep
+            params.v_th (ADR 0007).
         record_bg: also record I_bg for the record_v neurons that get background
             (SimResult.bg_trace), e.g. to check that it keeps evolving while refractory.
         """
@@ -263,18 +268,36 @@ class LIFNetwork:
         if no_spike is not None and len(no_spike):
             blocked[torch.as_tensor(np.asarray(no_spike, dtype=np.int64))] = True
 
+        th = torch.full((n,), p.v_th, dtype=self.dtype)
+        if v_th_mv:
+            for i, val in v_th_mv.items():
+                th[int(i)] = float(val)
+
         bg_idx = None
-        if background is not None and len(background.targets):
-            if background.tau_m_ms != p.tau_m:
-                raise ValueError("background.tau_m_ms must equal params.tau_m")
-            bg_idx = torch.as_tensor(np.asarray(background.targets, dtype=np.int64))
-            mu = torch.as_tensor(background.mu_per_target(), dtype=self.dtype)
-            a_i = math.exp(-dt / background.tau_ms)
-            s_i = background.sigma_current() * math.sqrt(1 - a_i**2)
+        bgs = (
+            []
+            if background is None
+            else ([background] if isinstance(background, Background) else list(background))
+        )
+        bgs = [x for x in bgs if len(x.targets)]
+        if bgs:
+            tg, mus, sig, ai = [], [], [], []
+            for x in bgs:
+                if x.tau_m_ms != p.tau_m:
+                    raise ValueError("background.tau_m_ms must equal params.tau_m")
+                tg += list(x.targets)
+                mus.append(x.mu_per_target())
+                sig += [x.sigma_current()] * len(x.targets)
+                ai += [math.exp(-dt / x.tau_ms)] * len(x.targets)
+            if len(set(tg)) != len(tg):
+                raise ValueError("background targets must not overlap")
+            bg_idx = torch.as_tensor(np.asarray(tg, dtype=np.int64))
+            mu = torch.as_tensor(np.concatenate(mus), dtype=self.dtype)
+            sig_t = torch.as_tensor(sig, dtype=self.dtype)
+            a_i = torch.as_tensor(ai, dtype=self.dtype)
+            s_i = sig_t * torch.sqrt(1 - a_i**2)
             # start each current in its stationary distribution
-            i_bg = mu + background.sigma_current() * torch.randn(
-                (b, len(bg_idx)), generator=gen, dtype=self.dtype
-            )
+            i_bg = mu + sig_t * torch.randn((b, len(bg_idx)), generator=gen, dtype=self.dtype)
         bg_rec, bg_rec_cols = None, None
         if record_bg and bg_idx is not None and record_v is not None:
             pos = {int(c): k for k, c in enumerate(bg_idx.tolist())}
@@ -311,7 +334,7 @@ class LIFNetwork:
 
             # 2. threshold. Neurons that spike become refractory now (Brian2 sets
             #    not_refractory = False in the thresholder).
-            spiking = (v > p.v_th) & free & ~blocked
+            spiking = (v > th) & free & ~blocked
             writable = (free & ~spiking).to(self.dtype)
             g_writable = writable if drop_refractory_input else 1.0
 

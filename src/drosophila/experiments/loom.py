@@ -106,6 +106,18 @@ def background_targets(circuit: Circuit, nodes: pd.DataFrame) -> list[int]:
     return [int(i) for i in np.nonzero(keep.to_numpy())[0]]
 
 
+def gf_readout(circuit: Circuit, dv_th_mv: float, sigma_mv: float):
+    """GF spike readout (ADR 0007): a GF-specific threshold dv_th_mv above rest and a GF-only
+    OU noise current (mean 0, free-membrane SD sigma_mv, tau 5 ms). Returns (v_th_mv dict,
+    Background or None) for run_loom."""
+    from drosophila.sim.lif import Background
+
+    gf = circuit.idx(GF_TYPE)
+    th = {i: circuit.params.v_0 + float(dv_th_mv) for i in gf}
+    bg = Background(tuple(gf), 0.0, float(sigma_mv)) if sigma_mv > 0 else None
+    return th, bg
+
+
 @dataclass
 class LoomRun:
     result: SimResult
@@ -127,12 +139,15 @@ def run_loom(
     record_gf_vm: bool = False,
     drop_refractory_input: bool = True,
     background=None,
+    v_th_mv: dict[int, float] | None = None,
 ) -> LoomRun:
     """Drive every LC4 and LPLC2 neuron with the encoder's rate for this loom.
 
     All neurons of a type get the same rate (a frontal loom seen by the whole population:
     a simplification, since LC4 and LPLC2 are retinotopic).
-    background: optional sim.lif.Background for central interneurons (ADR 0006).
+    background: optional sim.lif.Background (or several) for central interneurons
+        (ADR 0006) and/or the GF's own noise (ADR 0007).
+    v_th_mv: optional per-neuron thresholds, e.g. from gf_readout (ADR 0007).
     """
     p = circuit.params
     n_steps = round(duration_ms / p.dt)
@@ -158,6 +173,7 @@ def run_loom(
         record_v=gf if record_gf_vm else None,
         drop_refractory_input=drop_refractory_input,
         background=background,
+        v_th_mv=v_th_mv,
     )
     vm = None if rec is None else rec.numpy() - p.v_0
     return LoomRun(res, t, vm, gf)

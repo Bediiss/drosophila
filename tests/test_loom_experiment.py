@@ -2,7 +2,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from drosophila.experiments.loom import Circuit, background_targets, first_spike_ms, run_loom
+from drosophila.experiments.loom import (
+    Circuit,
+    background_targets,
+    first_spike_ms,
+    gf_readout,
+    run_loom,
+)
 from drosophila.sim.encoder import LoomEncoder
 from drosophila.sim.stimulus import Loom
 
@@ -124,3 +130,11 @@ def test_background_targets_are_central_interneurons_only():
     circ = Circuit.from_tables(nodes, edges)
     got = sorted(int(circ.built.ids[i]) for i in background_targets(circ, nodes))
     assert got == [6, 7, 9]  # CB3513, DNp70 (not the GF), the untyped orphan
+
+
+def test_gf_readout_sets_gf_threshold_and_noise_only(toy_circuit):
+    th, bg = gf_readout(toy_circuit, 4.0, 0.9)
+    gf = toy_circuit.idx("DNp01")
+    assert set(th) == set(gf) and all(v == toy_circuit.params.v_0 + 4.0 for v in th.values())
+    assert bg.targets == tuple(gf) and bg.mu_v_mv == 0.0 and bg.sigma_v_mv == 0.9
+    assert gf_readout(toy_circuit, 4.0, 0.0)[1] is None
