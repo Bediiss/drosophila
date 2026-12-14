@@ -1,0 +1,19 @@
+# M2 baseline check (owner, 2026-12-14): 2-gain fit on the normalised v1 before any new
+# mechanism. Usage: uv run python scripts/m2_fit2gain.py configs/m2_fit2gain.yaml
+subgraph_dir: data/processed/escape_subgraph
+norm: {n_ref: 730, n0: 311}          # ADR 0005
+electrical_kick_mv: 8.0
+onset_ms: 400                        # background needs time to settle
+baseline_ms: 200
+tail_ms: 300
+gains_hz: [5, 7.5, 10, 15, 20, 30]   # LC4 x LPLC2 grid
+vm_fit_rv: [20, 80]
+vm_test_rv: [10, 40]
+trials_vm: 10
+top_k: 4
+trials_spike: 30
+trials_test: 30
+variants:
+  - {name: background, background: {mu_v_mv: 3.0, sigma_v_mv: 2.0}}   # ADR 0006 chosen
+  - {name: no_background}
+output_dir: data/runs/m2_fit2gain
