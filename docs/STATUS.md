@@ -543,7 +543,7 @@ steps 2â€“4 wait for the owner's review. Details: `docs/validation_targets.md` Â
   synapse-equivalents of the GF's inhibition carry visual signal within two steps. The top 17
   inhibitory types carry 70% of it.
 - **The strongest new drivers aren't known loom detectors.** LPC1 (optic flow) and LC12 (object
-  motion) carry most of the new drive; neither has loom data we could read. The two
+  motion) carry most of the new drive; neither had loom data we could read (update, same day: Turner et al. 2022 shows LC12 responds to looms; see the timing diagnostic below). The two
   loom-responsive new types add little: LPLC1 is weak, and LC16 acts mainly through
   **disinhibition** (it would mostly excite the GF).
 - **LC4 already drives these inhibitory types directly** in the current model (effective drive
