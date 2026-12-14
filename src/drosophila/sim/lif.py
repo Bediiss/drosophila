@@ -270,8 +270,8 @@ class LIFNetwork:
 
         th = torch.full((n,), p.v_th, dtype=self.dtype)
         if v_th_mv:
-            for i, val in v_th_mv.items():
-                th[int(i)] = float(val)
+            for i, thr in v_th_mv.items():  # not `val`: that name holds the weights
+                th[int(i)] = float(thr)
 
         bg_idx = None
         bgs = (

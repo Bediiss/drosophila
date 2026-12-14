@@ -1,0 +1,20 @@
+# M2 GF readout, step 3: full-network confirmation (owner, 2026-12-15). ADR 0007.
+# Usage: uv run python scripts/m2_gf_confirm.py configs/m2_gf_confirm.yaml
+subgraph_dir: data/processed/escape_subgraph
+norm: {n_ref: 730, n0: 311}
+electrical_kick_mv: 8.0
+gains_hz: {lc4: 15, lplc2: 10}        # 2-gain fit, no background
+gf_readout: {dv_th_mv: 4.0, sigma_mv: 0.9}
+onset_ms: 400
+tail_ms: 300                          # P(GF) window: onset to 300 ms after the 90 deg stop
+trials: 100
+rv_ms: [8, 14, 40, 70, 140]
+perturbations:
+  - {name: control, silence_types: []}
+  - {name: silence_LC4, silence_types: [LC4]}
+  - {name: silence_LPLC2, silence_types: [LPLC2]}
+  - {name: silence_GF, silence_types: [DNp01]}
+follow_window_ms: 0.5
+offline_sweep_csv: data/runs/m2_gfthr/sweep_no_background_refine.csv
+record_summary_csv: data/runs/m2_gfthr/record_summary.csv
+output_dir: data/runs/m2_gfconfirm

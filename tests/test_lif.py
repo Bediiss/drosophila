@@ -314,3 +314,12 @@ def test_single_background_in_a_list_matches_plain_background():
     r1, _ = net.run(3000, n_trials=2, seed=9, background=bg)
     r2, _ = net.run(3000, n_trials=2, seed=9, background=[bg])
     assert np.array_equal(r1.step, r2.step) and np.array_equal(r1.neuron, r2.neuron)
+
+
+def test_per_neuron_threshold_with_synaptic_output():
+    """Regression: a neuron with its own threshold still transmits to its targets
+    (a 60 mV weight gives a PSP of about 9 mV, above the 7 mV gap)."""
+    net = LIFNetwork(csr(2, [(0, 1, 60.0)]), P)
+    v0 = torch.tensor([[P.v_0 + 5.0, P.v_0]], dtype=torch.float64)
+    res, _ = net.run(200, v_init=v0, v_th_mv={0: P.v_0 + 4.0})
+    assert 0 in res.neuron and 1 in res.neuron  # 0 fires at its lower threshold, drives 1
