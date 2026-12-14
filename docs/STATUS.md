@@ -886,9 +886,75 @@ list) and the GF's own fluctuations/threshold. Owner decision pending.
     overridden to ACh) and a few serotonin-predicted ANs/DNs. None has a per-body GABA, Glu or
     His prediction.
 
+### GF threshold × noise check, steps 1–2 (2026-12-15)
+
+Owner approved steps 1–2, stopping before any simulator change. Commits `5e391e0` (spike-blocked
+recordings), `3237776` (offline sweep), `a269ba9` (refinement). Config
+`configs/m2_gf_threshold.yaml` (+ `_refine`). Variants: background (gains 10/10 Hz, μ_V 3,
+σ_V 2) and no background (15/10 Hz), from the baseline 2-gain fit.
+
+- **Method:** before its first spike the GF's input doesn't depend on its own spiking, so
+  per-trial Vm recorded with GF spikes blocked (200 trials per speed, both GFs) gives exact
+  first-spike statistics for any GF threshold and added GF noise.
+  - The offline noise reproduces `LIFNetwork.run`'s Background update. It was checked against
+    the simulator: SD 0.12 vs 0.12 at 1 ms, 1.02 vs 1.00 stationary, autocorrelation at 5 ms
+    0.917 vs 0.918.
+  - 10 noise draws per trial.
+- **Scoring:** as the earlier P(GF) pipeline.
+  - Both GFs are driven (every LC4/LPLC2 cell gets the same rate), and "either GF" is the
+    score. Single-GF P is about half of either-GF, because the GFs' noise is independent.
+  - Response window: loom onset to 300 ms after the 90° stop (collision + 292 ms at r/v 8,
+    + 160 ms at r/v 140).
+  - False alarms: share of trials with a spike in the 400 ms before the loom, and a rate over
+    the settled 200–400 ms.
+
+**Noise-free GF peaks** (trial-mean Vm re pre-loom baseline; both GFs within 0.15 mV of each other):
+
+| r/v (ms) | 8 | 14 | 40 | 70 | 140 |
+|---|---|---|---|---|---|
+| No background: peak (mV) / time re collision (ms) | 2.88 / −15 | 2.92 / −22 | 2.33 / −48 | 1.72 / −78 | 1.27 / −309 |
+| Background | 2.39 / −14 | 2.49 / −22 | 1.93 / −49 | 1.47 / −135 | 1.27 / −400 |
+| von Reyn 2017 model | 3.20 / −7 | 3.31 / −16 | 2.36 / −59 | 1.87 / −145 | 1.66 / −327 |
+
+Peak height falls with r/v from 14 to 140 ms, as in von Reyn's model. **Neither ours nor his rises
+from r/v 14 to 8.**
+
+**Voltage metrics:**
+- (a) **Post-stop sustained Vm** (50–150 ms after the 90° stop): +0.01 to +0.05 mV at every
+  speed in both variants, against von Reyn's **−0.63 mV**. Nothing in the model produces it.
+- (b) **Pre-stop peak timing** re collision, ours vs von Reyn:
+  - r/v 40: −48 vs −59 ms (no background), −49 (background);
+  - r/v 80: −88 vs −172 (no background), −146 (background).
+  - Our peak sits about 8 ms before the stop (the NNLS cut-off); his size-driven peak comes
+    earlier at slow looms.
+
+**2D sweep** (coarse: threshold 1.5–7.0 mV in 0.25 steps × σ_GF 0–2.0 in 0.1 steps; refined:
+2.5–4.75 × 0.2–1.3 in 0.05 steps; maps in `data/runs/m2_gfthr/gf_threshold_maps*.png`):
+- **No point is viable** (false-alarm gate ≤ 1%, slope within ±5%/decade of −19.3, RMSE ≤
+  0.05). The slope target is met along a narrow band next to the false-alarm boundary; the
+  error criterion is not.
+- **Best points** (false alarms 0% in 400 ms, ≤ 0.002 Hz):
+
+  | Variant | σ_GF | ΔV_th | RMSE | Slope (%/decade) | P at r/v 8/14/40/70/140 | Size threshold (fit) |
+  |---|---|---|---|---|---|---|
+  | No background | 0.90 | 4.00 | 0.054 | −18.1 | 0.30/0.33/0.22/0.14/0.11 | 39°, 17 ms, R² 0.69 |
+  | Background | 0.50 | 3.20 | 0.071 | −17.6 | 0.28/0.35/0.18/0.12/0.12 | — |
+  | von Reyn 2014 | | | | −19.3 | 0.37/0.24/0.21/0.18/0.09 | ~40°, 6 ms (earlier extraction) |
+
+- **85% of the best point's squared error is r/v 8 vs 14.** Without those two speeds the
+  RMSE is 0.027 (no background) and 0.041 (background). Since von Reyn's own voltage model
+  peaks lower at r/v 8 than at 14, no threshold/noise readout of such a voltage can produce
+  his behavioural drop from 0.37 to 0.24; that difference must come from something other than
+  GF peak height.
+- **A deterministic GF (σ_GF = 0) fails:** the speed trend is far too steep (step-like P).
+  Modest noise is needed.
+- **No background beats background** here (0.054 vs 0.071), consistent with the 2-gain fit.
+
+Owner decision pending (step 3, the simulator change, not started).
+
 ## In progress
 
-Nothing is half-written; every change is committed. 3-hop query and the baseline 2-gain fit are done. Next: owner picks which mechanism to evaluate (see "Baseline 2-gain fit on normalised v1").
+Nothing is half-written; every change is committed. GF threshold × noise steps 1–2 are done; step 3 (simulator change, ADR 0007) waits for the owner (see "GF threshold × noise check").
 
 ## Decisions made
 
