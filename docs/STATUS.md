@@ -612,9 +612,54 @@ for FlyWire counts, but our neurons are MaleCNS bodies, so MaleCNS is the full-b
 
 Plan drafted 2026-12-14 (see "Next step"); awaiting owner approval. Nothing changed yet.
 
+### Input-scaling fix, steps 1–3 (2026-12-14)
+
+Owner approved steps 1–3 with adjustments, stopping after step 3. Commits `1ea1789` (encoder),
+`523bf5e` (normalisation, ADR 0005, G10), `249c130` (gate tooling).
+
+- **Step 1, encoder:** regularised NNLS deconvolution (`inverse_filter="nnls"`) replaces the
+  clipped analytic inverse. The post-loom LC burst is gone (the old method's filtered output
+  rose 0.17–0.64 after the stop; the new one only decays). The rate trace itself is smooth:
+  every clear peak is ≥ 5.7 ms wide, against 2 ms without the penalty.
+- **Step 2, normalisation (ADR 0005):** w = sign × count × 0.275 mV × N_ref / (N_in,full + N0).
+  N_in,full = body-stats `post` (all incoming chemical synapses at confidence ≥ 0.5, fragments
+  included, no per-connection threshold; equal to summed incoming weights for all v1 nodes).
+  Medians: all annotated neurons 364, central brain 730 (2.0×), so N_ref 730 and N0 311
+  (central-brain P10), with 364 as a sensitivity variant.
+- **Step 3, firing-rate gate** (`configs/m2_gate.yaml`, 20 trials, r/v 10 and 40 ms, GF
+  spikes blocked):
+  - **LC side passes.** Simulated LC4/LPLC2 spikes match the encoder's targets (ratio
+    0.98–1.03). Gains 10–80 Hz give LC4 0.5–5 and LPLC2 0.5–13 spikes per cell per loom.
+  - **Interneuron side fails.** The top-17 inhibitory types average 0–0.44 spikes per cell
+    per loom; at most 10% of their cells fire once per loom. Per type (gains 40, r/v 40):
+    only PVLP024 fires (2.8 spikes per cell; 62% of its input is LC4/LPLC2); CB3513 joins at
+    gains 80 (0.6); the other 15 types are silent. Across all non-LC v1 cells, 1–4% fire once
+    per loom. No saturation (peak per-cell rate 150–170 Hz in 5 ms bins, cap ~455 Hz).
+  - **N_ref and N0 don't change this.** N_ref 364 halves everything downstream; N0 × 0.5 or
+    × 2 changes interneuron firing by under 20%.
+  - **GF voltage:** von Reyn 2017 peaks are 3.25 mV (r/v 10) and 2.36 mV (r/v 40). Gains
+    10–20 Hz bring the model's peak to 2.4–4.6 mV.
+- **Timing diagnostic with normalisation** (`configs/m2_gate_timing_g20.json`, `_g80`):
+
+  | Gains | r/v | Excitation peak | Inhibition peak | Inh/exc area | Lag behind LC4 |
+  |---|---|---|---|---|---|
+  | 20 Hz | 10 | 7.9 mV | −0.27 mV | 1% | 3.3 ms |
+  | 20 Hz | 40 | 4.1 mV | −0.18 mV | 0.5% | 5.5 ms |
+  | 80 Hz | 10 | 35 mV | −0.81 mV | 2% | 3.0 ms |
+  | 80 Hz | 40 | 18 mV | −0.58 mV | 1% | 2.1 ms |
+
+  **The inhibitory share fell** (6–7% before), because every input to the GF shrank together
+  while the interneurons still barely fire. What inhibition there is comes almost only from
+  PVLP024, one synapse behind LC4.
+
+**Conclusion (owner decision pending):** normalisation fixed the LC regime, but the
+interneurons are under-driven. ADR 0005's risk is confirmed: v1 holds only 5–11% of their real
+input, so LC input alone can't bring them to threshold. The next decision is about the missing
+background input, not delays or new VPN drive.
+
 ## In progress
 
-Nothing is half-written. Every change is committed. M2 revision 2 (inverse-filter encoder) has run. PSI → GF reviewed 2026-12-13 (sign kept, not the burst cause). Inhibition expansion step 1 and the v1 timing diagnostic are done and committed. Revised step 2 is on hold (owner, 2026-12-14). Next: owner decides the fix (see "Inhibition timing diagnostic on v1").
+Nothing is half-written; every change is committed. Input-scaling steps 1–3 are done (owner asked to stop after step 3). Next: owner decides how to supply the interneurons' missing background input (see "Input-scaling fix, steps 1–3").
 
 ## Decisions made
 
