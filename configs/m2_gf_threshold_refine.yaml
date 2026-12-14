@@ -1,0 +1,18 @@
+# Refinement of configs/m2_gf_threshold.yaml around the coarse sweep's best band (2026-12-15).
+# Same recordings; finer (dV_th, sigma_GF) grid. Outputs get the suffix _refine.
+subgraph_dir: data/processed/escape_subgraph
+spike_rv: [8, 14, 40, 70, 140]
+variants:
+  - {name: background}
+  - {name: no_background}
+sweep:
+  tag: _refine
+  dv_th_mv: {start: 2.5, stop: 4.75, step: 0.05}
+  sigma_gf_mv: {start: 0.2, stop: 1.3, step: 0.05}
+  tau_i_ms: 5.0
+  noise_draws: 10
+  fa_window_ms: [0, 400]
+  fa_rate_window_ms: [200, 400]
+  gate_fa_share: 0.01
+  viable: {slope_tol_pct_per_decade: 5, rmse_s_max: 0.05}
+output_dir: data/runs/m2_gfthr

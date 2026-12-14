@@ -63,6 +63,7 @@ def main() -> int:
     cfg = yaml.safe_load(Path(sys.argv[1]).read_text(encoding="utf-8"))
     out = REPO_ROOT / cfg["output_dir"]
     sw = cfg["sweep"]
+    tag = sw.get("tag", "")  # output suffix, e.g. for a refinement grid
     thetas, sigmas = grid(sw["dv_th_mv"]), grid(sw["sigma_gf_mv"])
     draws = int(sw["noise_draws"])
     rng = np.random.default_rng(12345)
@@ -135,7 +136,7 @@ def main() -> int:
             & ((df.slope_pct_per_decade - TARGET_SLOPE).abs() <= tol)
             & (df.rmse_s <= rmax)
         )
-        df.to_csv(out / f"sweep_{name}.csv", index=False)
+        df.to_csv(out / f"sweep_{name}{tag}.csv", index=False)
         results[name] = (df, rmse, slope, fa_share)
         # candidates: viable first; else best RMSE among gate-passing points
         pool = df[df.viable] if df.viable.any() else df[df.passes_fa_gate]
@@ -172,7 +173,7 @@ def main() -> int:
             flush=True,
         )
     cand = pd.DataFrame(cand_rows)
-    cand.to_csv(out / "candidates.csv", index=False)
+    cand.to_csv(out / f"candidates{tag}.csv", index=False)
     pd.set_option("display.width", 300)
     print(f"target slope {TARGET_SLOPE:.1f} %/decade")
     print(cand.round(3).to_string(index=False))
@@ -228,7 +229,7 @@ def main() -> int:
         fontsize=9,
     )
     fig.tight_layout()
-    fig.savefig(out / "gf_threshold_maps.png", dpi=130)
+    fig.savefig(out / f"gf_threshold_maps{tag}.png", dpi=130)
     return 0
 
 
