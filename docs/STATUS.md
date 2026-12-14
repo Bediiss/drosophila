@@ -783,6 +783,42 @@ there. The partly driven tier responds only weakly at σ_V 2 mV, and the barely-
 doesn't respond. Background also unlocks extra loom-evoked *excitation* through other
 interneurons (+16% excitation area at r/v 10). Owner decision pending.
 
+### 3-hop paths from loom/size VPNs into GF inhibition (2026-12-14)
+
+Owner asked whether 3-hop routes (e.g. LC6 via its glomerulus partners, or central-brain
+chains) feed the GF's inhibitory inputs, which could also explain von Reyn's 25–37 ms
+inhibitory lag. `scripts/m2_vpn_3hop.py` (no simulation): path strength = product of input
+fractions (synapses / full-CNS in-degree) along the path; intermediates are any annotated
+neuron (144,747 cells in the neighbourhood); signs from transmitters. "Excites I" = inhibits the
+GF; "disinhibits" = net excitation of the GF.
+
+Drive into all 284 GF inhibitory inputs (mean input fraction, weighted by each input's
+synapses onto the GF):
+
+| VPN | 1 hop | 2 hops (excites / disinhibits) | 3 hops (excites / disinhibits) |
+|---|---|---|---|
+| LC4 | 2.08% | 0.60% / 0.26% | 0.16% / 0.17% |
+| LPLC2 | 0.45% | 0.29% / 0.24% | 0.13% / 0.12% |
+| LC12 | 0.26% | 0.20% / 0.08% | 0.19% / 0.18% |
+| LPLC1 | 0.06% | 0.14% / 0.02% | 0.06% / 0.04% |
+| LC17 | 0.07% | 0.05% / 0.03% | 0.12% / 0.09% |
+| LC16 | 0.03% | 0.06% / 0.13% | 0.05% / 0.08% |
+| LC6 | 0.00% | 0.06% / 0.01% | 0.04% / 0.04% |
+| **All 7** | **2.95%** | **1.40% / 0.77%** | **0.75% / 0.72%** |
+
+- **No hidden angular-size pathway.** VPN drive falls with each hop, and at 3 hops it is about
+  sign-balanced: excitation of the inhibitory inputs is matched by disinhibition.
+- **Named targets:** at 3 hops each VPN type supplies ≤ 0.25% of CL038's, CL367's, SAD073's,
+  PVLP010's or GNG300's input; LC6 ≤ 0.10%. The largest 2-hop entries are LC4 → CL367 (1.05%) and
+  LC4 → PVLP010 (1.21%; its direct LC4 input is 5.6%). GNG300's main visual source is direct
+  LPLC2 input (3.8%).
+- **The 3-hop intermediates** are PVLP122/123, AVLP442, AVLP039/040, DNp04, DNg40 and
+  PVLP013, mostly cells already in v1 or excitatory GF inputs. No dedicated size channel.
+
+**Reading (owner's criterion):** 3-hop angular-size pathways come up empty. Treat as a
+structural finding; next, evaluate intrinsic/presynaptic mechanisms rather than more
+background.
+
 ## In progress
 
 Nothing is half-written; every change is committed. Background-input steps A–C are done (owner asked to stop after C). Next: owner decision on how to close the remaining gap in loom-evoked inhibition (see "Background input, steps A–C").
