@@ -162,12 +162,12 @@ intermediates) as % of the type's total input.
 
 | Type | Cells | Drive (net inhib. / disinhib.) | Feedback | Class | Evidence |
 |---|---|---|---|---|---|
-| LC12 | 498 | 1.74 / 0.10 | 6.6% | **unknown** (object motion) | Object-motion detector, "mostly independent of size" (secondary summary of a UC eScholarship thesis, not verified). No loom data read. |
-| LC17 | 353 | 0.04 / 0.09 (+0.08 sign 0) | 7.0% | **unknown** | No source read. |
+| LC12 | 498 | 1.74 / 0.10 | 6.6% | **loom (data)**, also object motion; *updated below* | Object-motion detector, "mostly independent of size" (secondary summary of a UC eScholarship thesis, not verified). No loom data read. |
+| LC17 | 353 | 0.04 / 0.09 (+0.08 sign 0) | 7.0% | **loom (data)**; *updated below* | No source read. |
 | LC16 | 182 | 0.03 / **0.14** | 7.7% | **loom (data)** | Wu et al. 2016 Fig. 12D: dark-loom response, larger for slower looms (r/v 550 ms tested); GCaMP6m, 10 Hz. |
-| LC18 | 208 | 0.52 / 0.01 | 3.8% | **non-loom** (abstract) | Klapoetke et al. 2022 abstract: detector for objects smaller than lens resolution. Full text paywalled; loom response not read. |
+| LC18 | 208 | 0.52 / 0.01 | 3.8% | **non-loom** (confirmed below) | Klapoetke et al. 2022 abstract: detector for objects smaller than lens resolution. Full text paywalled; loom response not read. |
 | LC11 | 143 | 0.13 / 0.05 | 1.2% | **non-loom** | Wu et al. 2016 Fig. 12D: no response to any loom; strong to a 9° spot. |
-| LC15 | 126 | 0.16 / 0.03 | 2.5% | **non-loom** (weak evidence) | Bar/object-motion detector (same secondary summary as LC12, not verified). No loom data read. |
+| LC15 | 126 | 0.16 / 0.03 | 2.5% | **non-loom** (confirmed below) | Bar/object-motion detector (same secondary summary as LC12, not verified). No loom data read. |
 | LPLC1 | 134 | 0.05 / 0.02 | 1.8% | **loom (data)** | Tanaka & Clark 2022 Fig. 3B: responds vigorously to dark expanding disks; tuned to collision geometry. GCaMP6f per Results text (Methods may say jGCaMP7b; unverified). |
 | LLPC1 | 285 | 0.12 / 0.10 | 1.4% | **unknown** | No source read. |
 | LPC1 | 224 | **2.63** / 0.02 | 3.9% | **unknown** (optic flow) | Isaacson et al. 2023 (bioRxiv) abstract: detects translational optic flow, regulates forward walking. Loom response not stated. |
@@ -214,6 +214,39 @@ All nine types are predicted cholinergic (excitatory).
   blocked (paywall, cookie walls). Getting the paper is the single biggest improvement to this
   table.
 - **LLPC1** and LC17: no recordings found.
+
+### Update from open-access papers (2026-12-14, owner-suggested sources)
+
+| Type | New class | Evidence |
+|---|---|---|
+| LC12 | **loom (data)**, and an object-motion detector | Turner et al. 2022 Fig. 5E: in the set of glomeruli responding to a dark looming spot (pan-glomerulus imaging; magnitude per glomerulus not given in the text). Städele et al. 2020: responds to small objects and bars, horizontal motion, amplitude flat with bar width (Fig. 6B), not direction-selective (Fig. 5A), bar responses suppressed by background motion (Fig. 7A). Cowley et al. 2024 imaged LC12 with looms at r/v 10–80 ms (Fig. 2); per-type result not yet read. |
+| LC17 | **loom (data)** | Turner 2022 Fig. 5E (loom set); also in the small-object group (Fig. 5). Cowley 2024 imaged it with looms; result not yet read. |
+| LC15 | **non-loom** | Turner 2022: not in the loom set, small-object group. Städele 2020 Fig. 6B: strongest for bars narrower than 8.8°, below half-maximum at ≥18°. |
+| LC18 | **non-loom** | Turner 2022: not in the loom set, small-object group; strongly suppressed by natural images at all non-zero speeds (Fig. 7C). |
+| LPC1 | **unknown, primary ablation candidate** | No loom data. Owner's hypothesis (not tested): the trailing edge of an expanding disc moves back-to-front, matching LPC1's translational optic-flow tuning (Isaacson 2023). |
+| LLPC1 | unknown | Not in any of these papers. |
+| LC16, LPLC1 | loom (data), confirmed | Also in Turner 2022's loom set (Fig. 5E). |
+
+Kinetics of these sources: syt1-GCaMP6f at about 7 Hz (Turner 2022), GCaMP6f at 10 Hz
+(Städele 2020), GCaMP6f at 50 Hz (Cowley 2024). The classification-only rule above still
+applies. Cowley's 50 Hz recordings at r/v 10–80 ms are the closest to GF timescales and the
+best candidate for time courses if Fig. 2 and Extended Data Fig. 7 are read.
+
+**Consequence:** LC12 (drive 1.74, the largest missing type after LPC1) is loom-responsive, so
+it becomes a measured, not assumed, candidate. LC17's drive is small. LPC1 stays the main
+unknown.
+
+Sources added:
+- Turner MH, Krieger A, Pang MM, Clandinin TR (2022). Visual and motor signatures of
+  locomotion dynamically shape a population code for feature detection in *Drosophila*.
+  *eLife* 11:e82587. PMC9651947. **Verified (Results text through Fig. 9; Methods not read).**
+- Cowley BR, Calhoun AJ, Rangarajan N, Ireland E, Turner MH, Pillow JW, Murthy M (2024).
+  Mapping model units to visual neurons reveals population code for social behaviour.
+  *Nature* 629:1100–1108. PMC11136655. **Verified (citation, methods; per-type loom results
+  not read).**
+- Städele C, Keleş MF, Mongeau JM, Frye MA (2020). Non-canonical receptive field properties
+  and neuromodulation of feature detecting neurons in flies. *Curr Biol* 30(13):2508–2519.
+  PMC7343589. **Verified (text).**
 
 ### Sources (verification status)
 

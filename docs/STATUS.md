@@ -555,9 +555,40 @@ steps 2–4 wait for the owner's review. Details: `docs/validation_targets.md` �
 - **Biggest gap:** Klapoetke et al. 2022 (Neuron) is paywalled and likely settles LC12, LC15,
   LC17 and LC18.
 
+### Inhibition timing diagnostic on v1 (2026-12-14)
+
+Owner asked: before changing the subgraph, measure when, how and how strongly inhibition
+reaches the GF in v1. Script `scripts/m2_inh_timing.py` (output `data/runs/m2c/inh_timing.*`):
+m2c model, r/v 10 and 40 ms, 100 trials, GF spikes blocked, GF input rebuilt from presynaptic
+spikes (matches the recorded voltage within 0.03 mV).
+
+- **Model timing:** every chemical synapse has the same 1.8 ms delay and 5 ms synaptic time
+  constant; the GF membrane is 20 ms. LC4 → GF is chemical-only in the model. (The owner noted
+  LC4 → GF may be partly electrical; none of our verified sources says so. Open question.)
+- **The inhibition is tiny, not mistimed.** Peak inhibitory drive is −0.39 mV (r/v 10) and
+  −0.30 mV (r/v 40), against +4.1 and +4.0 mV excitatory. By area it is 6–7% of the
+  excitation, and it lowers the GF voltage by about 0.1 mV.
+- **Its shape follows LC4 with a short lag:** best lag 6.4 ms (r/v 10) and 7.7 ms (r/v 40),
+  correlation 0.89 and 0.65. von Reyn 2017 fitted inhibitory delays of 24.8 and 37.5 ms.
+- **Why it's tiny: the network is in a sparse-spike regime.** Each LC4 cell fires 0.006 spikes
+  per loom (under one spike for the whole 126-cell population), each worth about 14 mV at the
+  GF. The interneurons need several coincident inputs and almost never fire (about 0.001
+  spikes per cell per loom). Disynaptic paths, inhibitory or not, can't work in this regime.
+  It comes from the calibration: synapse counts × one global w_syn make each LC spike huge
+  onto the GF, so the fit pushed the LC rates down (the w_syn/gain degeneracy from revision 1).
+- **Also visible:** a burst of LC drive just after the loom stops (the inverse filter's
+  clipped negative lobe), which makes the second voltage peak after collision.
+- **LPLC2's drive onto the 17 inhibitory types** (from step 1): net inhibition 0.21, disinhibition
+  0.08; direct 0.18, via intermediates in v1 0.03, via missing intermediates 0.08. Small next to
+  LC4's 2.86.
+
+**Implication:** neither longer delays nor LC12/LPC1 drive can help while the interneurons don't
+fire. The first fix is the input scaling onto the GF, so LC rates can be physiological without
+each spike being worth ~14 mV. Owner decision pending.
+
 ## In progress
 
-Nothing is half-written. Every change is committed. M2 revision 2 (inverse-filter encoder) has run. PSI → GF reviewed 2026-12-13 (sign kept, not the burst cause). Inhibition expansion step 1 (VPN classification) is done and committed; steps 2–4 wait for the owner's review (see "Next step").
+Nothing is half-written. Every change is committed. M2 revision 2 (inverse-filter encoder) has run. PSI → GF reviewed 2026-12-13 (sign kept, not the burst cause). Inhibition expansion step 1 and the v1 timing diagnostic are done and committed. Revised step 2 is on hold (owner, 2026-12-14). Next: owner decides the fix (see "Inhibition timing diagnostic on v1").
 
 ## Decisions made
 
