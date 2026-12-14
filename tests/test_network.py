@@ -125,3 +125,28 @@ def test_indegree_norm_off_by_default_leaves_weights_unchanged():
     a = _dense(from_subgraph(*_subgraph()))
     b = _dense(from_subgraph(*_subgraph(), norm=None))
     assert torch.equal(a, b)
+
+
+def _typed_subgraph():
+    nodes, edges = _subgraph()
+    edges = edges.assign(type_pre=["A", "B", "C", "A"], type_post=["B", "C", "A", "C"])
+    return nodes, edges
+
+
+def test_fixed_chemical_weight_overrides_count_and_norm():
+    """ADR 0008: a calibrated connection gets sign x weight_mV, ignoring count and norm."""
+    deg = pd.Series({10: 1000, 20: 4000, 30: 250})
+    built = from_subgraph(
+        *_typed_subgraph(),
+        norm=InDegreeNorm(deg, n_ref=1000.0),
+        fixed_chemical_mv={("B", "C"): 50.0},
+    )
+    w = _dense(built)
+    i = built.index
+    assert w[i[20], i[30]] == pytest.approx(-50.0)  # sign kept, count and norm ignored
+    assert w[i[10], i[20]] == pytest.approx(6 * P.w_syn * 1000 / 4000)  # others unchanged
+
+
+def test_fixed_chemical_weight_requires_matching_edges():
+    with pytest.raises(ValueError, match="no chemical"):
+        from_subgraph(*_typed_subgraph(), fixed_chemical_mv={("A", "Z"): 5.0})

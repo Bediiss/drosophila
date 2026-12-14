@@ -94,12 +94,16 @@ def from_subgraph(
     gap_coupling: float | None = None,
     electrical_kick_mv: float | None = None,
     norm: InDegreeNorm | None = None,
+    fixed_chemical_mv: dict[tuple[str, str], float] | None = None,
 ) -> BuiltNetwork:
     """Network from the M0 subgraph tables (see connectome/subgraph.py).
 
     Chemical edges: weight = sign × synapse count × w_syn. Sign-0 edges carry no current.
     With `norm` (ADR 0005), each weight is also multiplied by the target's
     N_ref / (N_in_full + N0), where N_in_full is its full-CNS in-degree.
+    fixed_chemical_mv: {(pre_type, post_type): weight_mV} sets every chemical connection
+    between those types to sign × weight_mV, whatever its synapse count and the
+    normalisation: a literature-calibrated synapse (ADR 0008, e.g. PSI -> DLMn).
     Electrical edges are used only if `gap_coupling` is given (off by default; uncalibrated
     until M2). They must have source == "literature" and a citation; each becomes a symmetric
     coupling of strength `gap_coupling`.
@@ -115,11 +119,17 @@ def from_subgraph(
     signed = chem["sign"].astype("Int64").fillna(0).to_numpy(dtype=np.float64)
     counts = chem["weight"].astype("Int64").to_numpy(dtype=np.float64)
     scale = 1.0 if norm is None else norm.factor(chem["bodyId_post"]).to_numpy()
+    values = signed * counts * params.w_syn * scale
+    for (pre_t, post_t), w_mv in (fixed_chemical_mv or {}).items():
+        m = ((chem["type_pre"] == pre_t) & (chem["type_post"] == post_t)).to_numpy()
+        if not m.any():
+            raise ValueError(f"no chemical {pre_t} -> {post_t} edges to fix")
+        values = np.where(m, signed * float(w_mv), values)
     w = csr_from_edges(
         n,
         chem["bodyId_pre"].map(index).to_numpy(),
         chem["bodyId_post"].map(index).to_numpy(),
-        signed * counts * params.w_syn * scale,
+        values,
     )
 
     gap, kick = None, None

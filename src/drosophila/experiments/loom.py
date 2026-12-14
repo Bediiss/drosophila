@@ -54,6 +54,7 @@ class Circuit:
         gap_coupling=None,
         electrical_kick_mv=None,
         norm=None,
+        fixed_chemical_mv=None,
     ):
         params = params or LIFParams()
         built = from_subgraph(
@@ -63,6 +64,7 @@ class Circuit:
             gap_coupling=gap_coupling,
             electrical_kick_mv=electrical_kick_mv,
             norm=norm,
+            fixed_chemical_mv=fixed_chemical_mv,
         )
         types = nodes.set_index("bodyId")["type"].reindex(built.ids).to_numpy()
         return cls(built, types, params)

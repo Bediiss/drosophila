@@ -1,0 +1,18 @@
+# M2 baseline: calibrate the PSI -> DLMn synapse (owner, 2026-12-15). ADR 0008.
+# Usage: uv run python scripts/m2_psi_dlmn_calibrate.py configs/m2_psi_dlmn.yaml
+subgraph_dir: data/processed/escape_subgraph
+norm: {n_ref: 730, n0: 311}
+electrical_kick_mv: 8.0               # GF -> TTMn and GF -> PSI (literature, calibrated in M2)
+gains_hz: {lc4: 15, lplc2: 10}
+gf_readout: {dv_th_mv: 4.0, sigma_mv: 0.9}   # ADR 0007
+onset_ms: 400
+tail_ms: 300
+rv_ms: [14, 40]
+trials: 60
+weight_grid_mv: [40, 50, 60, 80, 100, 150, 200, 300]   # per PSI -> DLMn connection
+dlmn_types: ["DLMn a, b", "DLMn c-f"]
+follow_window_ms: 20.0               # PSPs are slow (tau_syn 5, tau_m 20 ms)
+target_follow: 0.99
+max_spikes_per_target: 1.0            # no bursting per PSI spike
+rest: {duration_ms: 1000, trials: 50}
+output_dir: data/runs/m2_psi_dlmn
