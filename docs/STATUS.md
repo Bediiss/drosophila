@@ -635,7 +635,8 @@ Owner approved steps 1–3 with adjustments, stopping after step 3. Commits `1ea
     only PVLP024 fires (2.8 spikes per cell; 62% of its input is LC4/LPLC2); CB3513 joins at
     gains 80 (0.6); the other 15 types are silent. Across all non-LC v1 cells, 1–4% fire once
     per loom. No saturation (peak per-cell rate 150–170 Hz in 5 ms bins, cap ~455 Hz).
-  - **N_ref and N0 don't change this.** N_ref 364 halves everything downstream; N0 × 0.5 or
+  - **N_ref and N0 don't change this.** N_ref 364 halves the GF voltage and cuts interneuron
+    firing further (0.15 → 0.06 spikes per cell at gains 40, r/v 10); N0 × 0.5 or
     × 2 changes interneuron firing by under 20%.
   - **GF voltage:** von Reyn 2017 peaks are 3.25 mV (r/v 10) and 2.36 mV (r/v 40). Gains
     10–20 Hz bring the model's peak to 2.4–4.6 mV.
