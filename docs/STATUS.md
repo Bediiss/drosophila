@@ -952,9 +952,56 @@ from r/v 14 to 8.**
 
 Owner decision pending (step 3, the simulator change, not started).
 
+### GF readout, step 3: simulator change and full-network check (2026-12-15)
+
+Owner approved step 3 at ΔV_th 4.0 mV, σ_GF 0.9 mV, no interneuron background. Commits
+`66770c8` (per-neuron thresholds, multiple backgrounds, `gf_readout`, ADR 0007, G12) and `913a03d`
+(fix: the threshold loop reused the name of the synaptic-weight array, so any GF spike with
+outgoing synapses crashed; regression test added). 111 tests pass. Check:
+`scripts/m2_gf_confirm.py`, `configs/m2_gf_confirm.yaml`, 100 trials per speed, GF spikes allowed.
+
+**P(GF), network vs offline prediction** (either GF, onset to 300 ms after the stop; Wilson 95% CI):
+
+| r/v (ms) | 8 | 14 | 40 | 70 | 140 |
+|---|---|---|---|---|---|
+| Network | 0.39 [0.30, 0.49] | 0.46 [0.37, 0.56] | 0.18 [0.12, 0.27] | 0.11 [0.06, 0.19] | 0.12 [0.07, 0.20] |
+| Offline (200 trials × 10 noise draws) | 0.30 | 0.33 | 0.22 | 0.14 | 0.10 |
+| von Reyn 2014 | 0.37 | 0.24 | 0.21 | 0.18 | 0.09 |
+
+- **Consistent overall** (χ² 8.8, 5 df, p = 0.12), but the fast speeds run high (z = 1.6 at
+  r/v 8, 2.2 at r/v 14). The network's trend is −29%/decade (offline −18; von Reyn −19.3);
+  RMSE vs von Reyn 0.105 (offline 0.054). With 100 trials this isn't conclusive; a larger
+  control run would settle it.
+- **False alarms:** 0% of trials in the 400 ms before the loom in control (≤ 1% in any
+  condition).
+
+**First-spike timing (control):**
+- **Before vs after the stop:** 100% of first spikes come before the 90° stop at r/v 8, 14, 70
+  and 140; 94% at r/v 40 (6% in the tail).
+- **Clustered at the voltage peak, not tail noise:**
+  - within ±50 ms of the noise-free peak: 100% at r/v 8 and 14, 78% at r/v 40 (uniform
+    expectation 26%, 22%, 14%);
+  - within ±100 ms: 91% at r/v 70 and 67% at r/v 140 (uniform 19% and 11%);
+  - r/v 140 median first spike −334 ms re collision, against the peak at −309 ms.
+
+**Bursts and outputs (control):**
+- **Exactly one spike per responding GF at every speed** (max 1). The earlier m2c bursts are
+  gone.
+- **TTMn follows 100% of GF spikes** within 0.5 ms.
+- **DLMn: 0 spikes in every condition.** The flight-muscle output no longer fires: under
+  in-degree normalisation PSI → DLMn is too weak. This is a regression to fix before M4.
+
+**Silencing** (P(GF) at r/v 8 / 14 / 40 / 70 / 140):
+- **LC4 silenced:** 0.00 / 0.02 / 0.01 / 0.04 / 0.08. Strongest loss at fast looms, as LC4's
+  velocity role predicts.
+- **LPLC2 silenced:** 0.02 / 0.01 / 0.03 / 0.01 / 0.00. Response nearly abolished.
+- **GF silenced** (outputs removed): 0 TTMn and 0 DLMn spikes; the GF still crosses threshold
+  (0.31 / 0.37 / 0.16 / 0.10 / 0.10), as expected.
+- **All silencing directions hold** under the new readout.
+
 ## In progress
 
-Nothing is half-written; every change is committed. GF threshold × noise steps 1–2 are done; step 3 (simulator change, ADR 0007) waits for the owner (see "GF threshold × noise check").
+Nothing is half-written; every change is committed. GF readout step 3 is done (ADR 0007). Open: fast-speed P(GF) runs above the offline prediction at 100 trials; DLMn no longer fire. Owner decides next (voltage shape gap or wrap the milestone).
 
 ## Decisions made
 
