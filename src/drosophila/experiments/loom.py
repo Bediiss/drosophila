@@ -15,7 +15,7 @@ import pandas as pd
 
 from drosophila.sim.encoder import LoomEncoder
 from drosophila.sim.lif import LIFParams, SimResult
-from drosophila.sim.network import BuiltNetwork, from_subgraph
+from drosophila.sim.network import BuiltNetwork, InDegreeNorm, from_subgraph
 from drosophila.sim.stimulus import Loom
 
 GF_TYPE = "DNp01"
@@ -53,10 +53,16 @@ class Circuit:
         *,
         gap_coupling=None,
         electrical_kick_mv=None,
+        norm=None,
     ):
         params = params or LIFParams()
         built = from_subgraph(
-            nodes, edges, params, gap_coupling=gap_coupling, electrical_kick_mv=electrical_kick_mv
+            nodes,
+            edges,
+            params,
+            gap_coupling=gap_coupling,
+            electrical_kick_mv=electrical_kick_mv,
+            norm=norm,
         )
         types = nodes.set_index("bodyId")["type"].reindex(built.ids).to_numpy()
         return cls(built, types, params)
@@ -67,6 +73,17 @@ class Circuit:
             raise ValueError(f"types not in circuit: {sorted(missing)}")
         names = set(type_names)
         return [i for i, t in enumerate(self.types) if t in names]
+
+
+INDEGREE_TABLE = "data/processed/indegree_male-cns-v1.0.parquet"  # scripts/indegree_table.py
+
+
+def indegree_norm(n_ref: float, n0: float, path: str | Path | None = None) -> InDegreeNorm:
+    """In-degree normalisation (ADR 0005) from the full-CNS in-degree table."""
+    from drosophila.connectome.cache import REPO_ROOT
+
+    table = pd.read_parquet(Path(path) if path else REPO_ROOT / INDEGREE_TABLE)
+    return InDegreeNorm(table.set_index("bodyId")["in_full"], n_ref=n_ref, n0=n0)
 
 
 @dataclass

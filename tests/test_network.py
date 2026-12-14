@@ -4,7 +4,7 @@ import pytest
 import torch
 
 from drosophila.sim.lif import LIFParams
-from drosophila.sim.network import csr_from_edges, from_shiu_files, from_subgraph
+from drosophila.sim.network import InDegreeNorm, csr_from_edges, from_shiu_files, from_subgraph
 
 P = LIFParams()
 
@@ -94,3 +94,34 @@ def test_from_subgraph_electrical_kick_follows_edge_direction():
     assert k[i[10], i[30]] == pytest.approx(12.0)
     assert k[i[30], i[10]] == 0.0  # directed, not symmetric
     assert from_subgraph(*_subgraph()).net.ek is None  # off by default
+
+
+def test_indegree_norm_scales_each_target_by_its_full_indegree():
+    """weight = sign x count x w_syn x n_ref / (N_in_full[post] + n0) (ADR 0005)."""
+    deg = pd.Series({10: 1000, 20: 4000, 30: 250})
+    norm = InDegreeNorm(deg, n_ref=1000.0, n0=0.0)
+    w = _dense(from_subgraph(*_subgraph(), norm=norm))
+    i = from_subgraph(*_subgraph()).index
+    assert w[i[10], i[20]] == pytest.approx(6 * P.w_syn * 1000 / 4000)
+    assert w[i[20], i[30]] == pytest.approx(-8 * P.w_syn * 1000 / 250)
+    assert w[i[30], i[10]] == 0.0
+
+
+def test_indegree_norm_floor_limits_low_indegree_targets():
+    deg = pd.Series({10: 1000, 20: 4000, 30: 10})
+    no_floor = InDegreeNorm(deg, n_ref=1000.0, n0=0.0).factor([30]).iloc[0]
+    floored = InDegreeNorm(deg, n_ref=1000.0, n0=500.0).factor([30]).iloc[0]
+    assert no_floor == pytest.approx(100.0)
+    assert floored == pytest.approx(1000 / 510)
+
+
+def test_indegree_norm_requires_every_target():
+    norm = InDegreeNorm(pd.Series({10: 1000, 20: 4000}), n_ref=1000.0)  # 30 missing
+    with pytest.raises(ValueError, match="no in-degree"):
+        from_subgraph(*_subgraph(), norm=norm)
+
+
+def test_indegree_norm_off_by_default_leaves_weights_unchanged():
+    a = _dense(from_subgraph(*_subgraph()))
+    b = _dense(from_subgraph(*_subgraph(), norm=None))
+    assert torch.equal(a, b)

@@ -63,6 +63,29 @@ def from_shiu_files(
     return BuiltNetwork(LIFNetwork(w, params), ids, {int(b): i for i, b in enumerate(ids)})
 
 
+@dataclass(frozen=True)
+class InDegreeNorm:
+    """In-degree weight normalisation (ADR 0005, assumption G10).
+
+    factor(post) = n_ref / (in_degree[post] + n0). `in_degree` is each neuron's FULL-CNS
+    in-degree (all incoming synapses in the connectome, never the subgraph's), indexed by
+    bodyId. n_ref sets which in-degree keeps the plain w_syn per synapse; n0 is a floor so
+    that low in-degree cells don't get huge weights.
+    """
+
+    in_degree: pd.Series
+    n_ref: float
+    n0: float = 0.0
+
+    def factor(self, body_ids) -> pd.Series:
+        ids = pd.Series(np.asarray(body_ids, dtype=np.int64))
+        deg = ids.map(self.in_degree)
+        if deg.isna().any():
+            missing = ids[deg.isna()].unique()[:5].tolist()
+            raise ValueError(f"no in-degree for {deg.isna().sum()} targets, e.g. {missing}")
+        return self.n_ref / (deg.astype(np.float64) + self.n0)
+
+
 def from_subgraph(
     nodes: pd.DataFrame,
     edges: pd.DataFrame,
@@ -70,10 +93,13 @@ def from_subgraph(
     *,
     gap_coupling: float | None = None,
     electrical_kick_mv: float | None = None,
+    norm: InDegreeNorm | None = None,
 ) -> BuiltNetwork:
     """Network from the M0 subgraph tables (see connectome/subgraph.py).
 
     Chemical edges: weight = sign × synapse count × w_syn. Sign-0 edges carry no current.
+    With `norm` (ADR 0005), each weight is also multiplied by the target's
+    N_ref / (N_in_full + N0), where N_in_full is its full-CNS in-degree.
     Electrical edges are used only if `gap_coupling` is given (off by default; uncalibrated
     until M2). They must have source == "literature" and a citation; each becomes a symmetric
     coupling of strength `gap_coupling`.
@@ -88,11 +114,12 @@ def from_subgraph(
     chem = edges[edges["kind"] == "chemical"]
     signed = chem["sign"].astype("Int64").fillna(0).to_numpy(dtype=np.float64)
     counts = chem["weight"].astype("Int64").to_numpy(dtype=np.float64)
+    scale = 1.0 if norm is None else norm.factor(chem["bodyId_post"]).to_numpy()
     w = csr_from_edges(
         n,
         chem["bodyId_pre"].map(index).to_numpy(),
         chem["bodyId_post"].map(index).to_numpy(),
-        signed * counts * params.w_syn,
+        signed * counts * params.w_syn * scale,
     )
 
     gap, kick = None, None
