@@ -727,9 +727,65 @@ full-CNS input, direct and through central-brain intermediates (two hops):
 - So the 54% tier is mostly **not** a visual-expansion target. A future LC12/LPC1 expansion
   would recruit about 4% of the top-17's GF synapses.
 
+### Background input, steps A–C (2026-12-14)
+
+Owner approved steps A–C with adjustments, stopping after C. Commits `5e8b19b` (OU background,
+ADR 0006, G11), `09f74aa` (rest gate), `0b63f57` (timing diagnostic with baselines), `79ba7b0`
+(step C configs).
+
+- **Step A:** an Ornstein–Uhlenbeck current with two global parameters (μ_V, σ_V). It keeps
+  evolving while a cell is refractory; only v is clamped. It goes to 536 central interneurons
+  only: never the GF, LC4/LPLC2, sensory cells, or any of the 237 motor/efferent cells.
+- **Step B, resting gate** (`configs/m2_rest_gate.yaml`, no stimulus, 10 trials × 1 s, GF
+  spikes allowed). Median background-cell rate, Hz (pass marked ✓):
+
+  | μ_V \ σ_V | 0.5 | 1.0 | 1.5 | 2.0 |
+  |---|---|---|---|---|
+  | 3 mV | 0.0 | 0.0 | 0.4 | **1.8 ✓** |
+  | 4 mV | 0.0 | 0.2 | 1.7 ✓ | 4.0 ✓ |
+  | 5 mV | 0.0 | 1.7 ✓ | 4.8 ✓ | 7.6 |
+  | 6 mV | 1.8 ✓ | 6.6 | 9.7 | 12.0 |
+
+  - **No runaway anywhere.** Rates with all connections removed are the same as with them
+    (the circuit barely amplifies itself at rest), the two halves of each run agree within
+    4%, and P99 ≤ 20 Hz.
+  - **The GF never spiked.** Its baseline shift ranges from −0.81 to −0.00 mV.
+  - **Motor/efferent and LC cells stay at 0 Hz.**
+  - **Chosen: μ_V 3 mV, σ_V 2.0 mV** (σ_V ≥ 1.5 preferred, median closest to 2 Hz): median
+    1.8 Hz, top-17 median 1.7 Hz, GF shift −0.08 mV. Scaling μ by missing-input fraction
+    changes almost nothing (median 1.7 Hz, GF shift −0.21 mV).
+- **Step C, loom timing** (gain 20 Hz, onset 400 ms, 200 ms pre-loom baseline, 100 trials,
+  GF spikes blocked; drive above the tonic baseline):
+
+  | | r/v 10, no bg | r/v 10, bg | r/v 40, no bg | r/v 40, bg |
+  |---|---|---|---|---|
+  | Excitation peak / area | 7.8 mV / 235 | 8.9 mV / 274 | 4.2 mV / 552 | 5.0 mV / 625 |
+  | Inhibition peak / area | −0.27 mV / −3.2 | −0.38 mV / −14.1 | −0.18 mV / −2.8 | −0.39 mV / −30.0 |
+  | **Inh/exc share (evoked)** | **1%** | **5%** | **1%** | **5%** |
+  | **Lag behind LC4** | 3.6 ms | **5.1 ms** | 5.1 ms | **3.5 ms** |
+  | GF baseline shift | 0 | −0.07 mV | 0 | −0.08 mV |
+
+  Tonic drive onto the GF with background: +0.45 mV excitatory against −0.52 mV inhibitory,
+  nearly balanced. The rebuilt GF voltage matches the recording within 0.06 mV.
+- **Recruitment of the top-17** (loom rate minus pre-loom rate; about ±0.5 Hz is noise at
+  this trial count):
+  - **Strong:** PVLP024 +17.8 Hz (r/v 10) and +6.2 Hz (r/v 40).
+  - **Moderate:** CB3513 +2.5 / +0.8, CB3544 +2.0 / +0.3, PVLP010 +1.2 / +0.6.
+  - **Within noise:** the other 13 types, including all of the barely-driven tier
+    (SAD073 −0.5 / 0.0).
+  - Baselines are 1.2–2.6 Hz.
+
+**Reading:** the background works as designed. Cells sit at ~2 Hz, the GF is unaffected, and the
+loom now recruits the near-threshold and partly driven cells, so the evoked inhibitory share
+rises from 1% to 5%. It remains far from the 30–50% the ceiling calculation allowed, which
+needed +3–10 Hz from *all* 48 cells. Only PVLP024 (3 cells, 134 synapses onto the GF) gets
+there. The partly driven tier responds only weakly at σ_V 2 mV, and the barely-driven tier
+doesn't respond. Background also unlocks extra loom-evoked *excitation* through other
+interneurons (+16% excitation area at r/v 10). Owner decision pending.
+
 ## In progress
 
-Nothing is half-written; every change is committed. Input-scaling steps 1–3 and the interneuron drive diagnostic are done. Next: owner picks the background-input design (see "Interneuron drive diagnostic").
+Nothing is half-written; every change is committed. Background-input steps A–C are done (owner asked to stop after C). Next: owner decision on how to close the remaining gap in loom-evoked inhibition (see "Background input, steps A–C").
 
 ## Decisions made
 
