@@ -1,0 +1,25 @@
+# M2 background input, step B: resting-stability gate (no stimulus). ADR 0006.
+# Usage: uv run python scripts/m2_rest_gate.py configs/m2_rest_gate.yaml
+# Model: in-degree normalised weights (ADR 0005: N_ref 730, N0 311), w_syn 0.275 mV,
+# electrical jump 8 mV, GF spikes NOT blocked. Background on central interneurons only.
+
+subgraph_dir: data/processed/escape_subgraph
+norm: {n_ref: 730, n0: 311}
+electrical_kick_mv: 8.0
+trials: 10
+settle_ms: 200
+measure_ms: 1000
+mu_v_mv: [3, 4, 5, 6]
+sigma_v_mv: [0.5, 1.0, 1.5, 2.0]
+
+gate:                       # owner, 2026-12-14
+  median_rate_hz: [1, 5]
+  p99_rate_hz_max: 50
+  half_ratio_max: 0.2       # |second half / first half - 1|, population rate
+  gf_spikes_max: 0
+  gf_shift_mv: [-2.5, 0.5]  # GF mean Vm relative to rest
+choose:
+  prefer_sigma_min_mv: 1.5  # prefer fluctuation-driven settings
+  target_median_hz: 2.0
+
+output_dir: data/runs/m2_rest
