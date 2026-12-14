@@ -1,0 +1,24 @@
+# M2 GF threshold/noise check (owner, 2026-12-15). Steps 1-2 only; no simulator change.
+# Step 1: uv run python scripts/m2_gf_record.py configs/m2_gf_threshold.yaml
+# Step 2: uv run python scripts/m2_gf_threshold_sweep.py configs/m2_gf_threshold.yaml
+subgraph_dir: data/processed/escape_subgraph
+norm: {n_ref: 730, n0: 311}           # ADR 0005
+electrical_kick_mv: 8.0
+onset_ms: 400
+tail_ms: 300                          # run ends 300 ms after the 90 deg stop (as earlier P(GF))
+trials: 200
+spike_rv: [8, 14, 40, 70, 140]        # von Reyn 2014 Fig. 1f speeds
+vm_rv: [10, 20, 40, 80]               # voltage metrics
+variants:                             # gains from scripts/m2_fit2gain.py
+  - {name: background, gain_lc4_hz: 10, gain_lplc2_hz: 10, background: {mu_v_mv: 3.0, sigma_v_mv: 2.0}}
+  - {name: no_background, gain_lc4_hz: 15, gain_lplc2_hz: 10}
+sweep:
+  dv_th_mv: {start: 1.5, stop: 7.0, step: 0.25}
+  sigma_gf_mv: {start: 0.0, stop: 2.0, step: 0.1}
+  tau_i_ms: 5.0
+  noise_draws: 10
+  fa_window_ms: [0, 400]              # pre-loom; share of trials with a GF spike
+  fa_rate_window_ms: [200, 400]       # settled part, for the rate in Hz
+  gate_fa_share: 0.01
+  viable: {slope_tol_pct_per_decade: 5, rmse_s_max: 0.05}
+output_dir: data/runs/m2_gfthr
