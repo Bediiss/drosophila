@@ -707,6 +707,26 @@ driven" tier (54%) loom-locked, because those cells get almost no loom signal in
 loom input, if any, comes through other visual pathways (step 1: e.g. LC12, LPC1). Owner
 decision pending.
 
+### What feeds the barely-driven tier (2026-12-14)
+
+`scripts/m2_barely_driven_inputs.py` (bulk data, no circuit change). Share of each type's
+full-CNS input, direct and through central-brain intermediates (two hops):
+
+| Type (synapses onto GF) | Central brain (direct) | DN/AN/VNC (direct) | Other visual (1+2 hops) | LC12 | LPC1 | LC4+LPLC2 | Non-visual sensory |
+|---|---|---|---|---|---|---|---|
+| SAD073 (1,177) | 36.5% | 48.5% | 10.1% | 0.1% | 0.1% | 0.4% | 0.4% |
+| CL038 (549) | 91.9% | 1.8% | 8.8% | 0.0% | 0.0% | 0.5% | 0.2% |
+| CL367 (537) | 60.2% | 31.2% | 5.4% | 0.0% | 0.1% | 1.0% | 0.5% |
+
+- **The three largest barely-driven types are mostly non-visual** at this depth: central-brain
+  and ascending/nerve-cord input, with at most 10% visual. SAD073's largest share is
+  DN/AN/VNC input (48.5%).
+- **LC12 and LPC1 do feed the tier, but only its small members:** LC12 is 51.5% of PVLP100's
+  input, LPC1 is 60.5% of PLP018's and 9.3% of SAD013's. Those make 49, 38 and 121 synapses
+  onto the GF (4% of the top-17's).
+- So the 54% tier is mostly **not** a visual-expansion target. A future LC12/LPC1 expansion
+  would recruit about 4% of the top-17's GF synapses.
+
 ## In progress
 
 Nothing is half-written; every change is committed. Input-scaling steps 1–3 and the interneuron drive diagnostic are done. Next: owner picks the background-input design (see "Interneuron drive diagnostic").
