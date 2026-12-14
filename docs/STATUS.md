@@ -819,9 +819,50 @@ synapses onto the GF):
 structural finding; next, evaluate intrinsic/presynaptic mechanisms rather than more
 background.
 
+### Baseline 2-gain fit on normalised v1 (2026-12-14)
+
+`scripts/m2_fit2gain.py`, `configs/m2_fit2gain.yaml` (commit `a8e2771`). Normalised v1
+(ADR 0005), w_syn 0.275 mV pinned, NNLS encoder; LC4 × LPLC2 gains on a 6 × 6 grid (5–30 Hz);
+targets and loss as `m2_calibrate2.py` (von Reyn 2017 Vm at r/v 20/80; von Reyn 2014 short-mode
+% vs P(GF)); held out Vm at r/v 10/40. Ablation: the chosen gains rerun with all 140 GF
+inhibitory input types silenced. (The background variant's wall time, 19 h, includes an
+apparent machine pause; step C's background runs took minutes.)
+
+| | Background (μ_V 3, σ_V 2) | No background |
+|---|---|---|
+| Chosen gains LC4 / LPLC2 | 10 / 10 Hz | 15 / 10 Hz |
+| RMSE_V (fit r/v 20, 80) | 0.58, 0.40 mV | 0.54, 0.38 mV |
+| **Held-out RMSE (r/v 10, 40)** | 0.59, 0.46 mV | 0.59, 0.46 mV |
+| Held-out peak, ours vs vR (r/v 10 / 40) | 2.32 vs 3.25 / 1.97 vs 2.36 mV | 3.02 vs 3.25 / 2.29 vs 2.36 mV |
+| Held-out peak time re collision (r/v 10 / 40) | −17 vs −10 / −50 vs −59 ms | −17 vs −10 / −48 vs −59 ms |
+| **Falling phase**: Vm 30 ms after vR's peak, fraction of peak (r/v 10) | **0.29 vs 0.02** | **0.24 vs 0.02** |
+| Same, r/v 40 | 0.55 vs 0.83 | 0.59 vs 0.83 |
+| **P(GF), r/v 8–140** | **0 at every speed** | **0 at every speed** |
+| Speed trend (% per decade of r/v; vR −19.3) | 0 | 0 |
+| Ablation: all GF inhibition silenced, held-out peak (r/v 10 / 40) | 2.55 / 2.14 mV (+0.2) | 3.05 / 2.30 mV (+0.03) |
+| Ablation: falling phase r/v 10 | 0.28 | 0.24 |
+
+**Findings:**
+- **The voltage and spiking targets are incompatible in this model.** Every top-4 gain pair
+  (by voltage fit) gives P(GF) = 0 at all five speeds. Matching von Reyn's 2–3 mV peaks leaves
+  the GF 4–5 mV below its 7 mV threshold, and with no fluctuations in the GF it never fires.
+  RMSE_S (0.235) is just the RMS of the targets.
+- **The current inhibition is irrelevant to the GF voltage.** Silencing all 140 inhibitory input
+  types changes held-out peaks by +0.03 to +0.2 mV and the falling phase by ≤ 0.04.
+- **The fast-loom falling phase is missing.** At r/v 10 von Reyn's voltage drops to 2% of its
+  peak 30 ms later; ours is still at 24–29%. At r/v 40 ours falls *faster* than von Reyn's
+  (0.55–0.59 vs 0.83), so the error is not a single time constant.
+- **Background doesn't help the voltage fit** (identical held-out RMSE); it lowers peaks
+  slightly.
+
+**Reading:** with 3-hop pathways empty and the existing inhibition contributing ≤ 0.2 mV, the
+remaining gaps are (1) a speed-dependent post-peak suppression at fast looms and (2) the
+voltage-to-spiking relation of the GF. Next: evaluate intrinsic/presynaptic mechanisms (owner's
+list) and the GF's own fluctuations/threshold. Owner decision pending.
+
 ## In progress
 
-Nothing is half-written; every change is committed. Background-input steps A–C are done (owner asked to stop after C). Next: owner decision on how to close the remaining gap in loom-evoked inhibition (see "Background input, steps A–C").
+Nothing is half-written; every change is committed. 3-hop query and the baseline 2-gain fit are done. Next: owner picks which mechanism to evaluate (see "Baseline 2-gain fit on normalised v1").
 
 ## Decisions made
 
