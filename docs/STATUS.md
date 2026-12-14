@@ -748,7 +748,7 @@ ADR 0006, G11), `09f74aa` (rest gate), `0b63f57` (timing diagnostic with baselin
 
   - **No runaway anywhere.** Rates with all connections removed are the same as with them
     (the circuit barely amplifies itself at rest), the two halves of each run agree within
-    4%, and P99 ≤ 20 Hz.
+    4% wherever the median rate is above zero, and P99 ≤ 20.1 Hz.
   - **The GF never spiked.** Its baseline shift ranges from −0.81 to −0.00 mV.
   - **Motor/efferent and LC cells stay at 0 Hz.**
   - **Chosen: μ_V 3 mV, σ_V 2.0 mV** (σ_V ≥ 1.5 preferred, median closest to 2 Hz): median
