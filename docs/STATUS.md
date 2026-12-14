@@ -586,6 +586,32 @@ spikes (matches the recorded voltage within 0.03 mV).
 fire. The first fix is the input scaling onto the GF, so LC rates can be physiological without
 each spike being worth ~14 mV. Owner decision pending.
 
+### Input-scaling fix: in-degree check (2026-12-14)
+
+Owner asked for a plan for the input-scaling fix, with full-CNS in-degrees deciding between a
+GF-specific scale (Option A) and in-degree normalisation (Option B). `scripts/m2_indegree.py`
+(MaleCNS v1.0 bulk weights; "full" = all incoming synapses in the whole CNS; the owner asked
+for FlyWire counts, but our neurons are MaleCNS bodies, so MaleCNS is the full-brain source):
+
+| Group | Cells | Min | P10 | Median | P90 | Max | Span P10–P90 (decades) | Median % kept in v1 |
+|---|---|---|---|---|---|---|---|---|
+| GF (DNp01) | 2 | 18,582 | 19,213 | 21,739 | 24,265 | 24,896 | 0.10 | 82% |
+| LC4 | 126 | 1,548 | 1,917 | 2,434 | 3,139 | 4,122 | 0.21 | 5.5% |
+| LPLC2 | 176 | 1,092 | 1,451 | 1,907 | 2,702 | 3,247 | 0.27 | 7.9% |
+| Top-17 inhibitory types | 48 | 642 | 1,033 | 4,372 | 13,157 | 29,542 | 1.11 | 11% |
+| Rest of v1 | 747 | 33 | 593 | 2,761 | 10,622 | 44,912 | 1.25 | 5.2% |
+
+- **The GF is not the only outlier.** It's 9.3× the v1 median, but 12 other v1 cells have more
+  input (largest: PVLP011 44,912; AVLP076 40,399; LHAD1g1 29,542; DNp103 29,105). The top-17
+  inhibitory types span more than a decade (SAD023 920 to LHAD1g1 27,903 median).
+- **By the owner's rule this means Option B:** normalise by full-CNS in-degree with a floor.
+- **v1 keeps 82% of the GF's input but only 5–11% of everyone else's.** The interneurons'
+  missing input is unmodelled background. Normalising by the *full* in-degree (never the
+  subgraph's) keeps that honest, but it may leave interneurons under-driven. The firing-rate
+  gate in the plan checks this.
+
+Plan drafted 2026-12-14 (see "Next step"); awaiting owner approval. Nothing changed yet.
+
 ## In progress
 
 Nothing is half-written. Every change is committed. M2 revision 2 (inverse-filter encoder) has run. PSI → GF reviewed 2026-12-13 (sign kept, not the burst cause). Inhibition expansion step 1 and the v1 timing diagnostic are done and committed. Revised step 2 is on hold (owner, 2026-12-14). Next: owner decides the fix (see "Inhibition timing diagnostic on v1").
