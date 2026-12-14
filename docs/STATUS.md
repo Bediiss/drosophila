@@ -530,9 +530,34 @@ fixed 1 ms smoothing, clipped at 0, no new free parameters). The two-target fit 
   DNp70 → GF (1,416 synapses), DNpe042 (494), PVLP122 (489), DNp103 (283), PVLP062 (281); or
   the GF simply being driven hard for long stretches at w_syn 0.55 mV. Not investigated yet.
 
+### Inhibition expansion, step 1: VPN classification (2026-12-14)
+
+Owner decision 2026-12-14: expand the circuit for the major visual inhibition, and use
+assumptions only for the lesser parts. Step 1 (literature + data, no subgraph change) is done;
+steps 2–4 wait for the owner's review. Details: `docs/validation_targets.md` §6,
+`scripts/m2_vpn_paths.py`.
+
+- **Correction to ADR 0004's framing.** Most of the 9,461 "undriven" inhibitory synapses onto
+  the GF are not visual: they come from antennal mechanosensory (Johnston's organ) and
+  nerve-cord pathways, which a visual loom shouldn't drive. Only about 1,400
+  synapse-equivalents of the GF's inhibition carry visual signal within two steps. The top 17
+  inhibitory types carry 70% of it.
+- **The strongest new drivers aren't known loom detectors.** LPC1 (optic flow) and LC12 (object
+  motion) carry most of the new drive; neither has loom data we could read. The two
+  loom-responsive new types add little: LPLC1 is weak, and LC16 acts mainly through
+  **disinhibition** (it would mostly excite the GF).
+- **LC4 already drives these inhibitory types directly** in the current model (effective drive
+  2.81, the largest of any type).
+- **Feedback onto the new VPN types is 1–8% of their input**, so collapsing each into a
+  feedforward population drive is justified.
+- **Calcium data is used for classification only.** At r/v 10–40 ms a loom lasts about 1–4
+  imaging frames, shorter than GCaMP kinetics.
+- **Biggest gap:** Klapoetke et al. 2022 (Neuron) is paywalled and likely settles LC12, LC15,
+  LC17 and LC18.
+
 ## In progress
 
-Nothing is half-written. Every change is committed. M2 revision 2 (inverse-filter encoder) has run. PSI → GF reviewed 2026-12-13 (sign kept, not the burst cause). The next step needs an owner decision on loom-driven inhibition (see "Next step").
+Nothing is half-written. Every change is committed. M2 revision 2 (inverse-filter encoder) has run. PSI → GF reviewed 2026-12-13 (sign kept, not the burst cause). Inhibition expansion step 1 (VPN classification) is done and committed; steps 2–4 wait for the owner's review (see "Next step").
 
 ## Decisions made
 
@@ -583,6 +608,12 @@ Then: ~~`scripts/download_data.py`~~ (done), ~~the GitHub Actions CI workflow~~ 
 **After two calibration revisions (2026-12-12), the next owner decision is structural:**
 - (a) drive the GF's missing inhibitory inputs, by expanding the subgraph upstream from the
   optic lobe or by giving inhibitory populations their own encoder;
+  **Decided 2026-12-14:** expand for the major parts, assumptions for the lesser ones. Owner
+  conditions for step 2: no assumed loom curve for unmeasured or non-loom VPN types (keep
+  them silent); feedforward VPN types become population drives, not cells (~1.2k neurons);
+  von Reyn's inhibitory term only behind an ablation flag, never in the main run; path signs
+  checked (disinhibition reported separately); calcium lag handled. Step 1 done
+  (see "Inhibition expansion, step 1").
 - ~~(b) review the PSI → GF feedback sign (assumption C7) and the bursts it causes.~~
   Done 2026-12-13: sign kept; PSI → GF is not the burst cause (see "PSI → GF review").
 
