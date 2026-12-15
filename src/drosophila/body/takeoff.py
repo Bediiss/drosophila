@@ -76,7 +76,9 @@ class TakeoffResult:
     mean_angular_speed_deg_ms: float | None  # 0-10 ms after takeoff (tumbling)
     relanded: bool | None
     takeoff_before_collision: bool | None
-    trajectory: dict = field(default_factory=dict)  # t_ms, x, y, z (thorax)
+    trajectory: dict = field(default_factory=dict)  # t_ms, thorax x y z, com_x/y/z
+    dlm_on_at_end: bool = False  # DLM force still applied when the window ends
+    grounded_at_end: bool = True  # standing or relanded when the window ends
     head_xyz_standing: tuple | None = None  # approach axis point for escape scoring
     head_rise_at_takeoff_mm: float | None = None  # (head - abdomen tip) z, takeoff minus standing
     vz_sd_airborne_dlm_mm_s: float | None = None  # centre-of-mass vz SD; ~0 => DLM force world +z
@@ -211,7 +213,7 @@ class Body:
         dz_head_at = None
         rec = sim.set_trajectory_recorder(playback_speed=0.05, output_fps=30) if w.record else None
         every = max(1, int(round(w.sample_ms / self.dt_ms)))
-        traj = {"t_ms": [], "x": [], "y": [], "z": [], "com_z": []}
+        traj = {"t_ms": [], "x": [], "y": [], "z": [], "com_x": [], "com_y": [], "com_z": []}
         ctrl = self.neutral.copy()
         takeoff_k = None
         airborne_run = 0
@@ -240,7 +242,9 @@ class Body:
                 traj["t_ms"].append(t)
                 for a, v in zip("xyz", pos, strict=True):
                     traj[a].append(float(v))
-                traj["com_z"].append(float(data.subtree_com[self.thorax_id][2]))  # whole fly
+                com = data.subtree_com[self.thorax_id]  # whole-fly centre of mass
+                for a, v in zip(("com_x", "com_y", "com_z"), com, strict=True):
+                    traj[a].append(float(v))
             contact = sim.get_ground_contact_info(self.fly.name)[0]
             off = bool(np.all(contact == 0)) and pos[2] > z_stand + w.liftoff_clear_mm
             if takeoff_k is None:
@@ -263,6 +267,11 @@ class Body:
         res.jump_onset_ms, res.dlm_onset_ms = jump_on, dlm_on
         res.trajectory = traj
         res.max_height_mm = float(max(traj["z"]) - z_stand) if traj["z"] else None
+        t_end = t0 + (n - 1) * self.dt_ms
+        res.dlm_on_at_end = bool(
+            dlm_on is not None and dlm_on <= t_end < dlm_off and c.dlm_force_bw > 0
+        )
+        res.grounded_at_end = bool(np.any(sim.get_ground_contact_info(self.fly.name)[0] > 0))
         res.head_xyz_standing = tuple(float(v) for v in head0)
         if dz_head_at is not None:
             res.head_rise_at_takeoff_mm = dz_head_at - dz_head_stand

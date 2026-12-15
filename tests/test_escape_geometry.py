@@ -38,3 +38,43 @@ def test_escape_needs_takeoff_before_contact_and_clearance():
     assert ok["contact_ms"] == pytest.approx(10.0) and ok["escaped"]  # 8 mm up at contact
     late = score_escape(True, 11.0, 10.0, _traj(xs, zs), (0.0, 0.0, 1.0), 5.0, 0.5, 10.0)
     assert not late["escaped"]
+
+
+def test_fly_outrunning_a_slow_object_escapes():
+    # object r 2.5 mm, r/v 40 ms -> 62.5 mm/s = 0.0625 mm/ms; fly flies away (-x) at
+    # 0.17 mm/ms and up at 0.3 mm/ms with the DLM force on: the object never catches it
+    xs = [-0.17 * i for i in range(50)]
+    zs = [1.0 + 0.3 * i for i in range(50)]
+    s = score_escape(
+        True,
+        1.0,
+        20.0,
+        _traj(xs, zs),
+        (0.0, 0.0, 1.0),
+        2.5,
+        0.5,
+        40.0,
+        dlm_on_at_end=True,
+        grounded_at_end=False,
+    )
+    assert s["outran"] and s["escaped"]
+
+
+def test_landed_fly_is_caught_where_it_rests():
+    # fly hopped back 3 mm and landed (grounded, on the axis height): the object reaches it later
+    xs = [-3.0] * 30
+    zs = [1.0] * 30
+    s = score_escape(
+        True,
+        1.0,
+        20.0,
+        _traj(xs, zs),
+        (0.0, 0.0, 1.0),
+        2.5,
+        0.5,
+        40.0,
+        grounded_at_end=True,
+        ground_z_mm=1.0,
+    )
+    assert s["contact_extrapolated"] and not s["escaped"]
+    assert s["contact_ms"] == pytest.approx(20.0 + 3.0 / 0.0625, abs=1.0)

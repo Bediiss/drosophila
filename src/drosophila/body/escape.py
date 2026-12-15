@@ -56,36 +56,73 @@ def score_escape(
     r_mm: float,
     margin_mm: float,
     rv_ms: float,
+    *,
+    dlm_on_at_end: bool = False,
+    grounded_at_end: bool = True,
+    ground_z_mm: float | None = None,
+    horizon_ms: float = 5000.0,
 ) -> dict:
     """Takeoff before contact and clear of the object's path when the object reaches the fly.
 
-    The object's front moves along -x: at time t it is at x_obj(t) = x_head0 + v (t_coll - t),
-    reaching the fly's initial head position at the projected collision. Contact time is when
-    x_obj passes the thorax's x (the fly may jump towards or away from the object); clearance is
-    the thorax's radial distance from the approach axis then, minus r.
+    The object's front moves along -x: x_obj(t) = x_head0 + v (t_coll - t), reaching the fly's
+    initial head position at the projected collision. Contact is when x_obj passes the fly's
+    centre of mass (the fly may jump towards or away from the object); clearance is the fly's
+    radial distance from the approach axis then, minus r. If the window ends first, the fly's
+    centre of mass is extrapolated: at rest if grounded; straight-line if the DLM force (1 body
+    weight, net force 0) is on; ballistic (gravity) otherwise, until it reaches the ground.
+    If the object never reaches it within `horizon_ms`, the fly has outrun it.
     """
     out = {
         "collision_in_window": False,
         "clearance_at_collision_mm": None,
         "escaped": False,
         "contact_ms": None,
+        "contact_extrapolated": False,
+        "outran": False,
     }
     if not traj or not traj.get("t_ms") or math.isnan(collision_ms):
         return out
+    cx = "com_x" if traj.get("com_x") else "x"
+    cy = "com_y" if traj.get("com_y") else "y"
+    cz = "com_z" if traj.get("com_z") else "z"
     t = np.asarray(traj["t_ms"], dtype=float)
-    x = np.asarray(traj["x"], dtype=float)
-    obj = LoomObject(r_mm, rv_ms)
-    x_obj = axis_point[0] + obj.speed_mm_s * (collision_ms - t) / 1000.0
+    x, y, z = (np.asarray(traj[k], dtype=float) for k in (cx, cy, cz))
+    v = LoomObject(r_mm, rv_ms).speed_mm_s / 1000.0  # mm per ms
+    x_obj = axis_point[0] + v * (collision_ms - t)
+    if x_obj[0] < x[0]:
+        return out  # object already past the fly when the window starts: not scoreable
     passed = np.nonzero(x_obj <= x)[0]
-    if len(passed) == 0:
-        return out  # object hasn't reached the fly within the window
-    i = int(passed[0])
-    if i == 0 and x_obj[0] < x[0]:
-        return out  # already passed before the window: not scoreable
-    xyz = (traj["x"][i], traj["y"][i], traj["z"][i])
-    c = clearance_mm(xyz, axis_point, r_mm)
-    out.update(collision_in_window=True, clearance_at_collision_mm=float(c), contact_ms=float(t[i]))
+    if len(passed):
+        i = int(passed[0])
+        tc, pos = float(t[i]), (x[i], y[i], z[i])
+    else:
+        # extrapolate from the last 5 ms of the window
+        k = max(0, len(t) - 6)
+        dt = t[-1] - t[k]
+        vel = np.array([(x[-1] - x[k]) / dt, (y[-1] - y[k]) / dt, (z[-1] - z[k]) / dt])
+        if grounded_at_end:
+            vel[:] = 0.0
+        g = 0.0 if (dlm_on_at_end or grounded_at_end) else -9.81e-3  # mm/ms^2
+        zg = ground_z_mm if ground_z_mm is not None else min(z)
+        tt = np.arange(1.0, horizon_ms + 1.0)
+        px = x[-1] + vel[0] * tt
+        py = y[-1] + vel[1] * tt
+        pz = z[-1] + vel[2] * tt + 0.5 * g * tt**2
+        land = np.nonzero(pz < zg)[0]
+        if len(land):  # rests on the ground from landing on
+            j = int(land[0])
+            px[j:], py[j:], pz[j:] = px[j], py[j], zg
+        xo = axis_point[0] + v * (collision_ms - (t[-1] + tt))
+        hit = np.nonzero(xo <= px)[0]
+        if len(hit) == 0:
+            out.update(outran=True, escaped=bool(took_off and takeoff_ms is not None))
+            return out
+        j = int(hit[0])
+        tc, pos = float(t[-1] + tt[j]), (px[j], py[j], pz[j])
+        out["contact_extrapolated"] = True
+    c = clearance_mm(pos, axis_point, r_mm)
+    out.update(collision_in_window=True, clearance_at_collision_mm=float(c), contact_ms=tc)
     out["escaped"] = bool(
-        took_off and takeoff_ms is not None and takeoff_ms < t[i] and c >= margin_mm
+        took_off and takeoff_ms is not None and takeoff_ms < tc and c >= margin_mm
     )
     return out

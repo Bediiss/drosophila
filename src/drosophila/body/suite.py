@@ -182,12 +182,17 @@ def run_task(task: Task, obj_cfg: dict) -> tuple[list[dict], list[pd.DataFrame]]
                 float(r),
                 obj_cfg["clearance_margin_mm"],
                 cmd.rv_ms,
+                dlm_on_at_end=res.dlm_on_at_end,
+                grounded_at_end=res.grounded_at_end,
+                ground_z_mm=res.trajectory["com_z"][0] if res.trajectory else None,
             )
             tag = f"r{r:g}"
             row[f"escaped_{tag}"] = s["escaped"]
             row[f"clearance_{tag}_mm"] = s["clearance_at_collision_mm"]
             row[f"collision_in_window_{tag}"] = s["collision_in_window"]
             row[f"contact_{tag}_ms"] = s["contact_ms"]
+            row[f"contact_extrapolated_{tag}"] = s["contact_extrapolated"]
+            row[f"outran_{tag}"] = s["outran"]
         row["escaped"] = row[f"escaped_r{obj_cfg['r_mm']:g}"]
         rows.append(row)
         if res.trajectory:
@@ -198,7 +203,10 @@ def run_task(task: Task, obj_cfg: dict) -> tuple[list[dict], list[pd.DataFrame]]
                         "condition": cmd.condition,
                         "rv_ms": cmd.rv_ms,
                         "trial": cmd.trial,
-                        **{k: res.trajectory[k] for k in ("t_ms", "x", "y", "z", "com_z")},
+                        **{
+                            k: res.trajectory[k]
+                            for k in ("t_ms", "x", "y", "z", "com_x", "com_y", "com_z")
+                        },
                     }
                 )
             )
