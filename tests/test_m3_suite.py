@@ -84,3 +84,11 @@ def test_tiny_suite_is_identical_for_1_and_2_workers(tmp_path):
     }
     m = yaml.safe_load((a / "manifest.json").read_text(encoding="utf-8"))
     assert m["smoke"] is True and "git_dirty" in m and m["n_jobs"] == 3
+
+    from drosophila.experiments.report import build_report
+
+    summary = build_report(a)
+    assert (a / "report.md").exists() and (a / "summary.json").exists()
+    for f in ("p_gf_vs_rv", "vm_traces", "silencing", "motor_latency"):
+        assert (a / "figures" / f"{f}.png").exists()
+    assert summary["E4"]["rest"]["gf_spikes"] == 0
