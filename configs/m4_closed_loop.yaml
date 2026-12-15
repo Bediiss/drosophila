@@ -15,4 +15,5 @@ object:
   clearance_margin_mm: 0.5
 open_loop_reference:         # step 2 run (coupled, control): P(takeoff) and timing to compare with
   m4_run: data/runs/m4/m4_open_loop_20261215b
+  causal_e1: data/runs/m4/causal_e1/summary.json   # scripts/m4_causal_e1.py: M3 E1 with the causal encoder
 output_root: data/runs/m4

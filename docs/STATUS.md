@@ -1217,7 +1217,10 @@ no-spike trials scored analytically.
     pitch −47°.
   - The fly jumps **backward** and up, away from the object (about −4 mm in x).
 - **Checks:**
-  - 0 false takeoffs in 10 standing controls (max drift 0.5 µm).
+  - 0 false takeoffs in 10 standing controls (max height 0.5 µm). *Correction (step 3):*
+    this was the vertical figure, not drift. The standing fly creeps forward about 0.46 mm/s
+    (62 µm in 134 ms; no leg adhesion). Step 2's physics starts 5 ms before the jump, so this
+    doesn't affect its results.
   - **Pitch −47° is nose-up**, from the render and from the head rising 1.54 mm relative to the
     abdomen tip in 100% of coupled takeoffs.
   - **The DLM force is world +z:** centre-of-mass vertical speed SD 0.30 mm/s while tumbling.
@@ -1228,9 +1231,78 @@ no-spike trials scored analytically.
 - **The body has no trial variability:** spread across trials comes only from brain timing and
   sides. Postural variation and pre-takeoff leaning (Card & Dickinson 2008) aren't modelled.
 
+### M4 step 3: closed loop (2026-12-15)
+
+Owner approved step 3 with two details: test stepping parity separately from the causal encoder,
+and keep the 90° visual cap apart from the physical collision. ADR 0012, assumption G15. Commits
+`06b0fe5` (resumable LIF), `100845d`/`3588c2d` (causal encoder), `974c514` (steppable body),
+`e982943` (closed loop), `3c4a963` (near-miss θ fix, ADR). Run
+`data/runs/m4/closed_loop_20261215b`: 50 trials (5 r/v × 10) in 106 s on 8 workers.
+
+- **Stepping parity:**
+  - `LIFNetwork.start()` + `advance()` is bit-identical to `run()`. Tested with time-varying
+    rates, GF noise, per-neuron thresholds, silencing and recording, in chunks of 1, 7, 333 and
+    10 × 300.
+  - `run()` is unchanged: M3 smoke outputs (trials, spikes, Vm) are identical to the 3.12 run.
+- **Causal encoder vs frozen NNLS** (`docs/figures/m4_causal_vs_nnls_vgf.png`; noise-free, GF
+  spikes blocked, same 20 seeds):
+  - Peak trial-mean V_GF agrees: 2.97 vs 2.99 mV at r/v 14, 2.32 vs 2.33 mV at r/v 40.
+  - The causal peak comes later: 12 vs 22 ms before collision (r/v 14) and 29 vs 48 ms
+    (r/v 40), just after the 90° stop instead of just before. NNLS looks ahead across the stop;
+    the causal readout can't.
+  - Encoder effect on spiking, open loop, 300 trials (M3's E1 seeds, only the encoder swapped;
+    `scripts/m4_causal_e1.py`): P(GF) causal vs NNLS 0.45 vs 0.28 at r/v 8 (CIs disjoint),
+    0.49 vs 0.40, 0.21 vs 0.20, 0.13 vs 0.11, 0.13 vs 0.12. The median first GF spike comes
+    8–33 ms later. **The causal encoder makes fast looms more effective.**
+- **(a) θ identical while standing:** before the first motor spike, max |Δθ| = 0 in all 50
+  trials, by construction (the body joins at that spike; see G15 for why).
+  - Every spike train is bit-identical to the same seed's open-loop causal run up to the motor
+    onset (no divergence before it in any trial).
+  - The 34 trials with no motor output are identical for the whole trial.
+  - With motor output, the trains first differ 10–85 ms after the motor onset (≥ the 9 ms
+    encoder delay).
+- **(b) θ diverges after liftoff** (`docs/figures/m4_closed_loop_theta.png`). The fly jumps back
+  and up, so the object shrinks in its view.
+  - Takeoffs before the 90° stop (9 of 16): at the open-loop stop time the live θ is 2.8–81°
+    instead of 90° (r/v 40 trial 7: 18°; r/v 70 trial 7: 2.8°; r/v 140: 12.6°).
+  - At fast looms the disc reaches the eye plane within ~20 ms of takeoff: θ = 0 when it passes
+    beside the fly.
+- **(c) Closed vs open loop:**
+
+  | r/v (ms) | closed loop (n = 10) | open loop, causal (n = 300) | open loop, NNLS, step 2 (n = 300) |
+  |---|---|---|---|
+  | 8 | 0.70 [0.40, 0.89] | 0.45 [0.39, 0.51] | 0.28 [0.23, 0.33] |
+  | 14 | 0.20 [0.06, 0.51] | 0.49 [0.43, 0.54] | 0.40 [0.35, 0.46] |
+  | 40 | 0.30 [0.11, 0.60] | 0.21 [0.16, 0.26] | 0.20 [0.16, 0.25] |
+  | 70 | 0.30 [0.11, 0.60] | 0.13 [0.10, 0.18] | 0.11 [0.08, 0.15] |
+  | 140 | 0.10 [0.02, 0.40] | 0.13 [0.10, 0.17] | 0.12 [0.09, 0.17] |
+
+  P(takeoff), 95% Wilson CIs.
+  - Against the open-loop causal encoder: all within CIs (Fisher p 0.11–1.0).
+  - Against step 2 (NNLS): r/v 8 differs (Fisher p = 0.008; flagged by M3's per-speed
+    Bonferroni rule, p < 0.01). That is the encoder effect above plus 10-trial sampling, not the
+    loop: in every trial the closed loop's first GF spike and takeoff equal its same-seed
+    open-loop causal run.
+  - Pooled: 16/50 vs 335/1,500 (p = 0.12).
+  - Timing: takeoff re collision at r/v 8 is −16.5 to +6.0 ms (closed) vs median −12.8 ms
+    (open, NNLS); Mann–Whitney p = 0.03, not significant after Bonferroni. It is later, as
+    expected from the causal encoder. At r/v 14–140 it agrees (p 0.13–0.57).
+  - Escape (r = 5 mm): 0.20 / 0.20 / 0.30 / 0.30 / 0.10. At r/v 8 only 2 of 7 takeoffs escape: 2
+    come after the projected collision and 3 less than 9 ms before it.
+- **What the loop can and can't change here:** the takeoff decision (first GF spike) always
+  comes before the brain sees any effect of the fly moving. The encoder delay is 9–10 ms and the
+  legs start 0.71 ms after TTMn. So with a single, GF-driven takeoff, closing the loop changes
+  what happens after the jump (θ, later spikes) but not P(takeoff) or its timing. It will matter
+  for anything that acts on vision after movement starts: long-mode escapes, steering,
+  re-takeoffs.
+- **Two bugs found and fixed on the way:**
+  - The standing body creeps. Fixed by having the body join at the first motor spike, and
+    documented.
+  - The live θ jumped to 180° after a near miss. Now 0° when the disc passes beside the eye.
+
 ## In progress
 
-Nothing is half-written; every change is committed. M4 step 2 is done (open-loop body suite, ADR 0011). Waiting for the owner's review before step 3 (`LIFNetwork.step` and the causal closed-loop world).
+Nothing is half-written; every change is committed. M4 step 3 is done (closed loop, ADR 0012). Waiting for the owner's go-ahead for step 4 (the M4 write-up that closes M4).
 
 ## Decisions made
 

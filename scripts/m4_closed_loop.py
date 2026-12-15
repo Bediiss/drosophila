@@ -198,6 +198,10 @@ def summarize(trials: pd.DataFrame, cfg: dict) -> dict:
     ref = pd.read_parquet(REPO_ROOT / cfg["open_loop_reference"]["m4_run"] / "bodies.parquet")
     ref = ref[(ref.variant == "coupled") & (ref.condition == "control")]
     out = {"per_rv": {}}
+    ce_path = REPO_ROOT / cfg["open_loop_reference"].get(
+        "causal_e1", "data/runs/m4/causal_e1/summary.json"
+    )
+    causal = json.loads(ce_path.read_text()) if ce_path.is_file() else {}
     for rv, g in trials.groupby("rv_ms"):
         o = ref[ref.rv_ms == rv]
         n, k = len(g), int(g.took_off.sum())
@@ -233,6 +237,18 @@ def summarize(trials: pd.DataFrame, cfg: dict) -> dict:
             "n_identical_spike_trains": int(g.spikes_identical_to_open_causal.sum()),
             "max_dtheta_before_motor_deg": float(g.max_dtheta_before_motor_deg.max()),
         }
+        ce = causal.get(f"{rv:g}") or causal.get(str(int(rv)))
+        if ce:
+            kc = round(ce["p_gf_causal"] * 300)
+            out["per_rv"][str(rv)].update(
+                p_takeoff_open_causal_300=ce["p_gf_causal"],
+                ci95_open_causal_300=ce["ci"],
+                fisher_p_vs_open_causal_300=float(
+                    fisher_exact([[k, n - k], [kc, 300 - kc]]).pvalue
+                ),
+                median_first_gf_re_collision_causal_300_ms=ce["median_first_gf_re_coll_causal"],
+                median_first_gf_re_collision_nnls_300_ms=ce["median_first_gf_re_coll_nnls"],
+            )
     m = trials[trials.motor_onset_ms.notna()]
     ok = m[m.first_spike_difference_ms.notna()]
     out["spike_divergence_after_motor_onset_ms"] = sorted(
@@ -269,8 +285,8 @@ def figures(trials: pd.DataFrame, theta: pd.DataFrame, summ: dict, out: Path) ->
     fig, ax = plt.subplots(figsize=(6, 3.8))
     x = np.arange(len(rvs))
     for off, key, ci, col, lab in (
-        (-0.12, "p_takeoff_open", "ci95_open", grey, "open loop, step 2 (n = 300 per r/v)"),
-        (0.12, "p_takeoff_closed", "ci95_closed", blue, "closed loop (n = 10 per r/v)"),
+        (-0.12, "p_takeoff_open", "ci95_open", grey, "open loop, NNLS encoder, step 2 (n = 300)"),
+        (0.12, "p_takeoff_closed", "ci95_closed", blue, "closed loop, causal encoder (n = 10)"),
     ):
         p = np.array([d[key] for d in s])
         lo = p - np.array([d[ci][0] for d in s])
@@ -278,13 +294,28 @@ def figures(trials: pd.DataFrame, theta: pd.DataFrame, summ: dict, out: Path) ->
         ax.errorbar(
             x + off, p, yerr=[lo, hi], fmt="o", color=col, ms=6, capsize=3, lw=1.5, label=lab
         )
+    if "p_takeoff_open_causal_300" in s[0]:
+        p = np.array([d["p_takeoff_open_causal_300"] for d in s])
+        lo = p - np.array([d["ci95_open_causal_300"][0] for d in s])
+        hi = np.array([d["ci95_open_causal_300"][1] for d in s]) - p
+        ax.errorbar(
+            x,
+            p,
+            yerr=[lo, hi],
+            fmt="s",
+            color=orange,
+            ms=5,
+            capsize=3,
+            lw=1.5,
+            label="open loop, causal encoder (n = 300; P(GF) = P(takeoff))",
+        )
     ax.plot(
         x + 0.12,
         [d["p_gf_open_causal_same_seeds"] for d in s],
         "x",
-        color=orange,
+        color=grey,
         ms=7,
-        label="same seeds, open loop, causal encoder (P(GF))",
+        label="closed-loop seeds rerun open loop (causal)",
     )
     ax.set_xticks(x, [f"{r:g}" for r in rvs])
     ax.set_xlabel("r/v (ms)")
