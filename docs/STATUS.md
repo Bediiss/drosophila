@@ -999,9 +999,43 @@ outgoing synapses crashed; regression test added). 111 tests pass. Check:
   (0.31 / 0.37 / 0.16 / 0.10 / 0.10), as expected.
 - **All silencing directions hold** under the new readout.
 
+### Closing the M2 baseline: parity, 300-trial check, PSI → DLMn (2026-12-15)
+
+Owner asked for two items before freezing the baseline. Commits `dab8906` (parity check, 300-trial
+config), `acd60bf` (fixed per-connection weights, PSI → DLMn calibration), ADR 0008, G13.
+
+- **Parity is exact:** `scripts/m2_parity_check.py` rebuilt step 3's setup with GF spikes
+  blocked, no GF noise, and step 1's seeds and trial count. The GF traces match step 1's
+  bit for bit at r/v 8 and 14 (max difference 0.000 mV). GF thresholds −48.0 mV (rest + 4.0);
+  GF noise σ_V 0.9 mV (σ_I 2.01), τ 5 ms.
+- **300-trial control check** (`configs/m2_gf_confirm300.yaml`):
+
+  | r/v (ms) | 8 | 14 | 40 | 70 | 140 |
+  |---|---|---|---|---|---|
+  | Network, 300 trials | 0.29 [0.25, 0.35] | 0.34 [0.29, 0.39] | 0.23 [0.18, 0.28] | 0.12 [0.09, 0.16] | 0.12 [0.09, 0.17] |
+  | Offline prediction | 0.30 | 0.33 | 0.22 | 0.14 | 0.10 |
+  | von Reyn 2014 | 0.37 | 0.24 | 0.21 | 0.18 | 0.09 |
+
+  - **Network matches offline:** χ² 0.8, 5 df, p = 0.98; all |z| ≤ 0.64. The 100-trial
+    excess at fast speeds was sampling noise.
+  - **Speed trend −17.7%/decade, 95% CI [−22.2, −13.4]** (bootstrap); von Reyn −19.3 lies
+    inside.
+  - **RMSE vs von Reyn 0.063** (0.041 without r/v 8 and 14).
+  - **False alarms ≤ 0.3%.** First spikes before the stop: 97–100%. At most 2 GF spikes per
+    responding loom (one case, r/v 40). TTMn follow 100%.
+- **PSI → DLMn** (ADR 0008):
+  - PSI follows 100% of GF spikes; the loss was at PSI → DLMn (0.05–0.23 mV per PSI spike
+    after normalisation; DLMn in-degree 7,444–11,260; 17–68 synapses per connection).
+  - Calibrated as one fixed weight per connection. Every W from 50 to 300 mV gives 100%
+    follow with exactly one DLMn spike per PSI spike.
+  - The smallest-weight rule picks **50 mV**: GF → DLMn latency 7.2 ms; 0 spikes at rest
+    (50 × 1 s); 0 PSI/TTMn/DLMn spikes with the GF silenced.
+  - **Latency depends on W** (7.1 ms at 50 mV, 2.3 ms at 300 mV, PSI → DLMn) because of the
+    uniform τ_syn/τ_m. The fly's GF → DLM latency is about 1.25 ms.
+
 ## In progress
 
-Nothing is half-written; every change is committed. GF readout step 3 is done (ADR 0007). Open: fast-speed P(GF) runs above the offline prediction at 100 trials; DLMn no longer fire. Owner decides next (voltage shape gap or wrap the milestone).
+Nothing is half-written; every change is committed. The M2 baseline items are done (300-trial check, PSI → DLMn). Pending owner: the PSI → DLMn weight (50 mV by rule, 7.2 ms latency; or a faster setting), then freeze and document the M2 baseline.
 
 ## Decisions made
 
