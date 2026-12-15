@@ -266,6 +266,20 @@ Sources added:
 - LC12/LC15 object-motion descriptions: UC eScholarship item 0z859782 (authors not readable).
   **Unverified** (secondary model summary of section titles).
 
+## 7. M4 body targets: escape takeoff (2026-12-15)
+
+| Target | Value | Source | Status |
+|---|---|---|---|
+| Short-mode escape duration (first wing motion → legs leave ground) | mean **5.4 ms**; short mode **< 7 ms** (boundary 6.87 ms) | von Reyn et al. 2014, Fig. 1b | verified (full text, M0) |
+| GF → TTM muscle latency | **0.81 ± 0.07 ms** | von Reyn 2014 (citing earlier work) | verified (citation of earlier work) |
+| GF → DLM muscle latency | **1.25 ± 0.10 ms** | von Reyn 2014 (citing earlier work) | verified (citation of earlier work) |
+| Wings in short-mode escapes | raised > 45° in only 5.6% of short-mode escapes (long mode 94.4%) | von Reyn 2014 | verified (full text, M0) |
+| Escape vs voluntary takeoff | escapes: wings pulled down, faster but tumbling flight, more leg power | Card & Dickinson 2008, *J Exp Biol* 211:341–353 | abstract only (full text unreachable, 403) |
+| Takeoff speed, launch angle | reported in Card & Dickinson 2008 (J Exp Biol) | — | **not extracted** (paper unreachable); model values are unvalidated |
+| Jump direction | flies adjust posture about 200 ms before takeoff so that leg extension carries them away from the loom | Card & Dickinson 2008, *Curr Biol* 18:1300–1307 | verified (full text); not modelled (GF short mode has no planning) |
+| GF-driven escapes are shorter | GF-driven (short-mode) escapes end sooner after a fast loom (r/v 10), which promotes survival | Chai et al. 2025, *Proc R Soc B* 292:20241724, PMC12115834 | verified (Results text; values in figures) |
+| Left–right coupling in the GF system | GF–GCI ShakB(N+16) gap junctions "believed to synchronize" the GFs; weak contralateral GF dye coupling; PSI axons and TTMn medial dendrites synapse at the midline | Phelan et al. 2008, *Curr Biol* 18:1955–1960, PMC2663713 | verified (text, figure legends) |
+
 ## M2 final results, frozen baseline (2026-12-15)
 
 Model: `configs/m2_baseline.yaml` (see STATUS, "M2 frozen baseline"). Earlier M2 rows below are

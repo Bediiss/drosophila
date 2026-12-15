@@ -1,0 +1,23 @@
+# M4 body: jump calibration grid and the calibrated coupling (ADR 0010).
+# Usage: uv run python scripts/m4_calibrate_jump.py configs/m4_body.yaml
+target:                                   # von Reyn et al. 2014 (verified, full text)
+  ttm_to_liftoff_ms: 5.4                  # short-mode escape duration mean (Fig. 1b); mode < 7 ms
+  max_ms: 7.0
+grid:
+  jump_kp: [1000, 2000, 3000, 5000]
+  jump_force: [150, 200, 300, 500, 1000]  # torque limit, µN·mm
+coupling:                                 # fixed parts (ADR 0010)
+  ttm_delay_ms: 0.71                      # GF->TTM 0.81 ms (vR 2014) minus model GF->TTMn 0.1 ms
+  dlm_delay_ms: 0.71                      # assumed equal to TTM
+  dlm_force_bw: 1.0                       # assumed: flight force = 1 body weight, upward
+  jump_targets: [0.0, 0.0]                # extended coxa-trochanter, femur-tibia pitch (rad)
+window: {pre_ms: 5.0, post_ms: 100.0}
+output_dir: data/runs/m4_calibration
+
+# Calibrated 2026-12-15 (scripts/m4_calibrate_jump.py, data/runs/m4_calibration/chosen.json).
+# Closest grid point to 5.4 ms TTM->liftoff (coupled, bilateral): kp 3000, torque 300 µN·mm.
+calibrated:
+  mode: coupled            # main mapping (owner); literal = sensitivity check (ADR 0010)
+  jump_kp: 3000
+  jump_force: 300
+  actuate_tarsi: true      # no consistent speed difference (0.75-0.86x vs 0.66-0.81x real time)

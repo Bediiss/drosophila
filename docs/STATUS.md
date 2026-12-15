@@ -1163,9 +1163,36 @@ Owner approved step 0 (and, ahead of time, a resumable `LIFNetwork.step` in step
   - **This needs an owner decision for ADR 0010** (unilateral TTMn → one-leg push, or coupled
     bilateral extension) before M4 step 1.
 
+### M4 step 1: body, coupling, jump calibration (2026-12-15)
+
+Owner decided coupled bilateral extension as the main mapping, with literal one-sided as a
+sensitivity check (ADR 0010). Step 1 only, then stop.
+
+- **Literature targets** (`validation_targets.md` §7):
+  - von Reyn 2014: short-mode duration 5.4 ms (< 7 ms); GF → TTM 0.81 ms and GF → DLM 1.25 ms;
+    wings rarely raised in short mode.
+  - Phelan 2008 (verified) supports the coupled rationale: GF–GCI ShakB junctions are "believed
+    to synchronize" the GFs, and PSI axons and TTMn dendrites synapse at the midline.
+  - **Takeoff speed and angle are not available:** Card & Dickinson 2008 (J Exp Biol) was
+    unreachable, so model speeds are unvalidated.
+- **Body** (`src/drosophila/body/`):
+  - `motor.py` reads M3's `spikes.parquet` into per-trial `MotorCommands`.
+  - `takeoff.py` is the FlyGym fly with the TTMn jump (coupled or literal) and the once-per-trial
+    DLMn force; no leg adhesion.
+  - 6 tests (`tests/test_body.py`, skipped without FlyGym).
+- **Jump calibration** (`scripts/m4_calibrate_jump.py`, `configs/m4_body.yaml`): gain 3,000,
+  torque limit 300 µN·mm.
+  - Coupled: TTM → liftoff 5.09 ms, 428 mm/s, launch 66°, roll −0.6°, tumbling about 10.7°/ms
+    after takeoff.
+  - Literal left-only: 224 mm/s, roll 45° at takeoff.
+  - Without the DLM force the fly comes back down within 100 ms (max height 5.2 mm coupled,
+    2.1 mm literal).
+- **Physics speed:** actuated vs unactuated tarsi show no consistent difference (0.75–0.86× vs
+  0.66–0.81× real time, 3 alternating repeats); tarsi stay actuated.
+
 ## In progress
 
-Nothing is half-written; every change is committed. M4 step 0 is done (Python 3.12, FlyGym on Windows; ADR 0009). Waiting for the owner: the unilateral-TTMn decision for ADR 0010, then step 1.
+Nothing is half-written; every change is committed. M4 step 1 is done (body, ADR 0010, jump calibration). Waiting for the owner's review before step 2 (open-loop runner).
 
 ## Decisions made
 
