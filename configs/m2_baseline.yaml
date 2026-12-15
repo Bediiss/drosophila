@@ -1,0 +1,24 @@
+# FROZEN M2 baseline (owner, 2026-12-15). Load with drosophila.experiments.baseline.load_baseline.
+# Every value below is decided in an ADR or docs/assumptions.md; change only with a new ADR.
+dataset: "male-cns:v1.0"
+subgraph_dir: data/processed/escape_subgraph      # escape subgraph v1 (M0, ADR 0002)
+
+neuron: {w_syn_mv: 0.275}                         # Shiu et al. 2024 LIF, w_syn pinned (ADR 0003/0005)
+norm: {n_ref: 730, n0: 311}                       # in-degree normalisation (ADR 0005, G10)
+electrical_kick_mv: 8.0                           # GF -> TTMn, GF -> PSI (literature edges, D2/G6)
+fixed_chemical_mv:                                # calibrated chemical connections (ADR 0008, G13)
+  - {pre: PSI, post: "DLMn a, b", mv: 300}
+  - {pre: PSI, post: "DLMn c-f", mv: 300}
+
+encoder:                                          # synthetic LC4/LPLC2 encoder (G1-G5, G9-G10)
+  inverse_filter: nnls                            # regularised NNLS deconvolution, smoothness 0.1
+  gain_lc4_hz: 15
+  gain_lplc2_hz: 10
+
+gf_readout: {dv_th_mv: 4.0, sigma_mv: 0.9}        # GF threshold rest+4 mV, OU noise SD 0.9 mV (ADR 0007, G12)
+background: null                                  # no interneuron background (ADR 0006 available, not used)
+
+conventions:
+  onset_ms: 400                                   # loom onset (lets GF noise settle)
+  tail_ms: 300                                    # run ends 300 ms after the 90 deg stop
+  p_gf_window: onset to end of run, either GF     # response definition for P(GF)
