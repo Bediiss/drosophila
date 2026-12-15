@@ -1,0 +1,35 @@
+# 3D phase 1: flat-arena sphere approaches, continuous closed loop from t = 0 (owner, 2026-12-15).
+# Usage: uv run python scripts/threat3d_run.py configs/threat3d_phase1.yaml [--workers 8] [--smoke]
+# Read-only on the brain (configs/m2_baseline.yaml via load_baseline(), causal encoder of
+# ADR 0012) and on the coupling (configs/m4_body.yaml, coupled mapping); adds tarsal adhesion.
+baseline_config: configs/m2_baseline.yaml
+body_config: configs/m4_body.yaml
+adhesion_gain: 10.0            # per leg; plateau 5-20 gives ~0 drift (step 1A gate), mid-value
+seed: 20261217                 # trial seed from (seed, r/v, trial): shared across r and elevation
+onset_ms: 400
+tail_ms: 300
+chunk: 50                      # brain steps per call (<= 90, the encoder delay): exact
+
+cells:                         # each block: every combination, `trials` each
+  envelope:                    # size x speed, level frontal
+    r_mm: [2.5, 5.0, 10.0]
+    rv_ms: [8, 14, 40, 140]
+    elevation_deg: [0]
+    trials: 24
+  dives:                       # dorsal-frontal (elevation 0 comes from the envelope block)
+    r_mm: [5.0]
+    rv_ms: [14, 40]
+    elevation_deg: [30, 60]
+    trials: 24
+
+clips:                         # re-simulated with the recorder, continuous from t = 0
+  camera_res: [480, 640]
+  playback: 0.05               # 1 s of simulation = 20 s of video
+  tail_after_decided_ms: 80
+  r_mm: 5.0
+
+smoke:
+  trials: 1
+  clips: false
+
+output_root: data/runs/3d
