@@ -18,7 +18,12 @@ looming input drives GF spiking; silencing LC4, LPLC2 or the GF changes the outp
 literature-predicted direction; and GF spike probability now falls with loom speed as in von
 Reyn 2014 (−17.7%/decade, 95% CI [−22.2, −13.4], target −19.3). The frozen model is
 `configs/m2_baseline.yaml` (`experiments.baseline.load_baseline`). See "M2 frozen baseline"
-below. **Next: propose the M3 plan.**
+below.
+
+**M3 (experiment runner + report) is complete** (2026-12-15). `scripts/m3_run.py` runs the
+seeded, config-driven suite on the frozen model (334 s on 6 workers). It writes trial-level data,
+including per-trial output spikes for M4 (`docs/m3_outputs.md`), plus figures and a report.
+The write-up against the papers is `docs/m3_writeup.md`. **Next: propose the M4 plan.**
 
 **Milestone M0 (data access and circuit extraction) is complete** (2026-12-10). Every item in
 its "done when" is met:
@@ -1111,9 +1116,29 @@ Commits `c3c5034` (runner), `5ce2a53` (report), plus a report fix (error bars cl
   - r/v 14 across runs: 0.46 (100 trials), 0.34 (300), 0.40 (300); pooled 0.38 over 700.
 - **Held per the owner's instruction:** no write-up until the owner decides.
 
+### M3 complete (2026-12-15)
+
+Owner approved finishing M3 without re-simulation. Commits `c3c5034` (runner), `5ce2a53`
+(report), `16dd78f` (error-bar fix), `f78e6f2` (agreement rule), and the write-up commit.
+
+- **Agreement rule** (owner): a per-speed two-proportion z test against the frozen M2 run
+  (Bonferroni-corrected) plus an overall χ² test; flag only if χ² p < 0.05 or any corrected
+  p < 0.01. **The full run is not flagged:** χ² 3.74, 5 df, p = 0.59; r/v 14 z = 1.68,
+  corrected p = 0.46.
+- **Final M3 numbers** (`data/runs/m3/m3_full_20261215`, `docs/m3_writeup.md`):
+  - P(GF) 0.28 / 0.40 / 0.20 / 0.11 / 0.12 at r/v 8 / 14 / 40 / 70 / 140;
+  - slope −19.6%/decade, 95% CI [−24.1, −15.0] (von Reyn −19.3);
+  - size threshold 45°, R² 0.79;
+  - 0 false alarms in 1,500 trials;
+  - silencing directions hold;
+  - TTMn, PSI and DLMn follow 100%; GF → DLMn 2.4 ms; 0 spikes at rest.
+- **M3 "done when" is met:** config-driven, seeded, reproducible runs (identical across worker
+  counts, tested); metrics and plots; write-up comparing to the papers.
+- **Parked limitations are unchanged** (see "M2 frozen baseline").
+
 ## In progress
 
-Nothing is half-written; every change is committed. M3 steps 1–2 are done and the full run is complete; step 3's write-up is held because the report's agreement rule flagged r/v 14 (statistically consistent, see "M3 steps 1–2 done"). Owner decides.
+Nothing is half-written; every change is committed. **M3 is complete** (2026-12-15). Next: propose the M4 plan (closed loop with the FlyGym body) for owner approval.
 
 ## Decisions made
 
@@ -1193,3 +1218,8 @@ non-GF route or the body (M4).
 above is kept as a record. **Next step: propose the M3 plan** (config-driven, seeded runner,
 metrics and plots, write-up against the papers), building on `configs/m2_baseline.yaml` and
 `experiments.baseline.load_baseline`. Wait for owner approval before writing M3 code.
+
+**2026-12-15: M3 is complete** (see "M3 complete"). **Next step: propose the M4 plan** (FlyGym
+body: GF/descending output drives takeoff; stimulus responds to the fly's position), consuming
+the frozen baseline via `load_baseline()` and the spike format in `docs/m3_outputs.md`. Wait
+for owner approval before writing M4 code.
