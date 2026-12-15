@@ -127,6 +127,29 @@ class SimResult:
         return np.bincount(self.trial[sel], minlength=self.n_trials)
 
 
+@dataclass
+class SimState:
+    """Mutable simulation state between `LIFNetwork.advance` calls (resumable stepping)."""
+
+    n_trials: int
+    gen: torch.Generator
+    v: torch.Tensor
+    g: torch.Tensor
+    last_spike: torch.Tensor
+    ring: torch.Tensor
+    step: int
+    ref_steps: torch.Tensor
+    targets: torch.Tensor
+    val: torch.Tensor
+    ek_val: torch.Tensor | None
+    blocked: torch.Tensor
+    th: torch.Tensor
+    bg: dict | None
+    drop_refractory_input: bool
+    rec_idx: torch.Tensor | None
+    bg_rec_cols: torch.Tensor | None
+
+
 class LIFNetwork:
     """A fixed network: weights, refractory periods, optional gap junctions.
 
@@ -215,9 +238,43 @@ class LIFNetwork:
         record_bg: also record I_bg for the record_v neurons that get background
             (SimResult.bg_trace), e.g. to check that it keeps evolving while refractory.
         """
+        state = self.start(
+            n_trials=n_trials,
+            seed=seed,
+            poisson_targets=poisson_targets,
+            silenced=silenced,
+            no_spike=no_spike,
+            drop_refractory_input=drop_refractory_input,
+            v_init=v_init,
+            g_init=g_init,
+            record_v=record_v,
+            background=background,
+            record_bg=record_bg,
+            v_th_mv=v_th_mv,
+        )
+        return self.advance(state, n_steps, poisson_rate_hz)
+
+    def start(
+        self,
+        *,
+        n_trials: int = 1,
+        seed: int = 0,
+        poisson_targets: list[int] | np.ndarray | None = None,
+        silenced: list[int] | np.ndarray | None = None,
+        no_spike: list[int] | np.ndarray | None = None,
+        drop_refractory_input: bool = True,
+        v_init: torch.Tensor | None = None,
+        g_init: torch.Tensor | None = None,
+        record_v: list[int] | None = None,
+        background: Background | Sequence[Background] | None = None,
+        record_bg: bool = False,
+        v_th_mv: dict[int, float] | None = None,
+    ) -> SimState:
+        """Initial state for `advance` (resumable stepping, M4 closed loop). Arguments as in
+        `run`. `run` is exactly `start` followed by one `advance`; advancing the same state in
+        several chunks gives bit-identical results (same random draws, same step clock)."""
         p = self.params
         n, b, dt = self.n, n_trials, p.dt
-        a_m, a_s, c = p.decay()
         gen = torch.Generator().manual_seed(seed)
 
         v = torch.full((b, n), p.v_0, dtype=self.dtype) if v_init is None else v_init.clone()
@@ -248,22 +305,6 @@ class LIFNetwork:
         if d < 1:
             raise ValueError("delay must be at least one step")
         ring = torch.zeros((d, b * n), dtype=self.dtype)
-        rates = np.asarray(poisson_rate_hz, dtype=np.float64)
-        if rates.ndim == 0:
-            p_steps = None
-            p_event = float(rates) * dt / 1000.0
-            check = np.array([p_event])
-        else:
-            if rates.shape != (n_steps, len(targets)):
-                raise ValueError(
-                    f"poisson_rate_hz array must have shape (n_steps, n_targets) = "
-                    f"{(n_steps, len(targets))}, got {rates.shape}"
-                )
-            p_steps = torch.as_tensor(rates * dt / 1000.0, dtype=self.dtype)
-            p_event = 1.0
-            check = rates * dt / 1000.0
-        if check.min(initial=0.0) < 0.0 or check.max(initial=0.0) > 1.0:
-            raise ValueError("rate × dt must be in [0, 1]")
         blocked = torch.zeros(n, dtype=torch.bool)
         if no_spike is not None and len(no_spike):
             blocked[torch.as_tensor(np.asarray(no_spike, dtype=np.int64))] = True
@@ -273,7 +314,7 @@ class LIFNetwork:
             for i, thr in v_th_mv.items():  # not `val`: that name holds the weights
                 th[int(i)] = float(thr)
 
-        bg_idx = None
+        bg = None
         bgs = (
             []
             if background is None
@@ -298,33 +339,85 @@ class LIFNetwork:
             s_i = sig_t * torch.sqrt(1 - a_i**2)
             # start each current in its stationary distribution
             i_bg = mu + sig_t * torch.randn((b, len(bg_idx)), generator=gen, dtype=self.dtype)
-        bg_rec, bg_rec_cols = None, None
-        if record_bg and bg_idx is not None and record_v is not None:
-            pos = {int(c): k for k, c in enumerate(bg_idx.tolist())}
+            bg = {"idx": bg_idx, "mu": mu, "a_i": a_i, "s_i": s_i, "i": i_bg}
+        bg_rec_cols = None
+        if record_bg and bg is not None and record_v is not None:
+            pos = {int(c): k for k, c in enumerate(bg["idx"].tolist())}
             bg_rec_cols = torch.as_tensor([pos[int(c)] for c in record_v if int(c) in pos])
-            bg_rec = torch.empty((n_steps, b, len(bg_rec_cols)), dtype=self.dtype)
+        rec_idx = None if record_v is None else torch.as_tensor(record_v, dtype=torch.int64)
+        return SimState(
+            n_trials=b,
+            gen=gen,
+            v=v,
+            g=g,
+            last_spike=last_spike,
+            ring=ring,
+            step=0,
+            ref_steps=ref_steps,
+            targets=targets,
+            val=val,
+            ek_val=ek_val,
+            blocked=blocked,
+            th=th,
+            bg=bg,
+            drop_refractory_input=drop_refractory_input,
+            rec_idx=rec_idx,
+            bg_rec_cols=bg_rec_cols,
+        )
 
+    def advance(
+        self, state: SimState, n_steps: int, poisson_rate_hz: float | np.ndarray = 0.0
+    ) -> tuple[SimResult, torch.Tensor | None]:
+        """Advance `state` by `n_steps` steps (in place). poisson_rate_hz: one rate, or an array
+        (n_steps, n_targets) for these steps. Spike steps in the result are absolute (counted
+        from the start), and SimResult.n_steps is this chunk's length."""
+        p = self.params
+        n, b, dt = self.n, state.n_trials, p.dt
+        a_m, a_s, c = p.decay()
+        gen, targets, d = state.gen, state.targets, p.delay_steps
+        v, g, last_spike, ring = state.v, state.g, state.last_spike, state.ring
+        ref_steps, val, ek_val = state.ref_steps, state.val, state.ek_val
+        blocked, th, bg = state.blocked, state.th, state.bg
+        rates = np.asarray(poisson_rate_hz, dtype=np.float64)
+        if rates.ndim == 0:
+            p_steps = None
+            p_event = float(rates) * dt / 1000.0
+            check = np.array([p_event])
+        else:
+            if rates.shape != (n_steps, len(targets)):
+                raise ValueError(
+                    f"poisson_rate_hz array must have shape (n_steps, n_targets) = "
+                    f"{(n_steps, len(targets))}, got {rates.shape}"
+                )
+            p_steps = torch.as_tensor(rates * dt / 1000.0, dtype=self.dtype)
+            p_event = 1.0
+            check = rates * dt / 1000.0
+        if check.min(initial=0.0) < 0.0 or check.max(initial=0.0) > 1.0:
+            raise ValueError("rate × dt must be in [0, 1]")
         rec = None
-        if record_v is not None:
-            rec_idx = torch.as_tensor(record_v, dtype=torch.int64)
-            rec = torch.empty((n_steps, b, len(record_v)), dtype=self.dtype)
+        if state.rec_idx is not None:
+            rec = torch.empty((n_steps, b, len(state.rec_idx)), dtype=self.dtype)
+        bg_rec = None
+        if state.bg_rec_cols is not None:
+            bg_rec = torch.empty((n_steps, b, len(state.bg_rec_cols)), dtype=self.dtype)
 
         out_trial, out_neuron, out_step = [], [], []
-        for step in range(n_steps):
+        for k in range(n_steps):
+            step = state.step + k
             # 1. exact update of non-refractory neurons
             free = (step - last_spike) >= ref_steps
             v_new = p.v_0 + (v - p.v_0) * a_m + g * c
-            if bg_idx is not None:
+            if bg is not None:
                 # background current: held constant over the step, enters like g, then evolves
                 # (also for refractory neurons, whose v is clamped below)
-                v_new[:, bg_idx] += i_bg * (1 - a_m)
-                i_bg = (
-                    mu
-                    + (i_bg - mu) * a_i
-                    + s_i * torch.randn(i_bg.shape, generator=gen, dtype=self.dtype)
+                v_new[:, bg["idx"]] += bg["i"] * (1 - a_m)
+                bg["i"] = (
+                    bg["mu"]
+                    + (bg["i"] - bg["mu"]) * bg["a_i"]
+                    + bg["s_i"] * torch.randn(bg["i"].shape, generator=gen, dtype=self.dtype)
                 )
                 if bg_rec is not None:
-                    bg_rec[step] = i_bg[:, bg_rec_cols]
+                    bg_rec[k] = bg["i"][:, state.bg_rec_cols]
             if self.gap is not None:
                 coupling = torch.sparse.mm(self.gap, v.T).T - v * self.gap_rowsum
                 v_new = v_new + dt * coupling / p.tau_m
@@ -336,7 +429,7 @@ class LIFNetwork:
             #    not_refractory = False in the thresholder).
             spiking = (v > th) & free & ~blocked
             writable = (free & ~spiking).to(self.dtype)
-            g_writable = writable if drop_refractory_input else 1.0
+            g_writable = writable if state.drop_refractory_input else 1.0
 
             # 3. deliver input scheduled for this step, then clear the slot. Input to a
             #    refractory neuron is dropped: Brian2 makes every write to an
@@ -347,7 +440,7 @@ class LIFNetwork:
 
             # 4. Poisson kicks to v (also dropped while the target is refractory)
             if len(targets) and p_event > 0:
-                p_now = p_event if p_steps is None else p_steps[step]
+                p_now = p_event if p_steps is None else p_steps[k]
                 hits = torch.rand((b, len(targets)), generator=gen, dtype=self.dtype) < p_now
                 v[:, targets] += hits.to(self.dtype) * p.poisson_weight * writable[:, targets]
 
@@ -368,7 +461,8 @@ class LIFNetwork:
                 out_step.append(torch.full_like(ne, step))
                 self._propagate(ring[slot], tr, ne, val)
             if rec is not None:
-                rec[step] = v[:, rec_idx]
+                rec[k] = v[:, state.rec_idx]
+        state.v, state.g, state.step = v, g, state.step + n_steps
 
         def cat(xs):
             return torch.cat(xs).numpy() if xs else np.empty(0, np.int64)

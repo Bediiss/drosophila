@@ -323,3 +323,51 @@ def test_per_neuron_threshold_with_synaptic_output():
     v0 = torch.tensor([[P.v_0 + 5.0, P.v_0]], dtype=torch.float64)
     res, _ = net.run(200, v_init=v0, v_th_mv={0: P.v_0 + 4.0})
     assert 0 in res.neuron and 1 in res.neuron  # 0 fires at its lower threshold, drives 1
+
+
+def _chunked(net, n_steps, chunks, rates, **kw):
+    """Run via start/advance in the given chunk sizes; concatenate spikes and recordings."""
+    state = net.start(**kw)
+    spikes, recs, done = [], [], 0
+    for size in chunks:
+        r = rates[done : done + size] if np.ndim(rates) else rates
+        res, rec = net.advance(state, size, r)
+        spikes.append(np.stack([res.trial, res.neuron, res.step], axis=1))
+        if rec is not None:
+            recs.append(rec)
+        done += size
+    assert done == n_steps
+    return np.concatenate(spikes), (torch.cat(recs) if recs else None)
+
+
+def test_chunked_advance_matches_run_bit_for_bit():
+    """M4 step 3: resumable stepping is exactly run(), however the steps are chunked."""
+    rng = np.random.default_rng(0)
+    n = 30
+    edges = [
+        (int(a), int(b), float(w))
+        for a, b, w in zip(
+            rng.integers(0, n, 120), rng.integers(0, n, 120), rng.normal(2.0, 4.0, 120), strict=True
+        )
+    ]
+    net = LIFNetwork(csr(n, edges), P)
+    n_steps = 3000
+    targets = [0, 1, 2, 3]
+    rates = np.abs(np.sin(np.linspace(0, 6, n_steps)))[:, None] * np.array([200, 300, 400, 500])
+    kw = dict(
+        n_trials=4,
+        seed=11,
+        poisson_targets=targets,
+        silenced=[5],
+        no_spike=[6],
+        record_v=[7, 8, 9],
+        v_th_mv={8: P.v_0 + 4.0},
+        background=[Background((10, 11, 12), 3.0, 2.0), Background((8,), 0.0, 0.9)],
+    )
+    res, rec = net.run(n_steps, poisson_rate_hz=rates, **kw)
+    whole = np.stack([res.trial, res.neuron, res.step], axis=1)
+    assert len(whole) > 100
+    for chunks in ([n_steps], [1, 7, 333, n_steps - 341], [10] * 300):
+        sp, rc = _chunked(net, n_steps, chunks, rates, **kw)
+        assert np.array_equal(sp, whole)
+        assert torch.equal(rc, rec)
