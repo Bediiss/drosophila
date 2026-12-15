@@ -204,80 +204,121 @@ class Body:
         )
         t0 = onset - w.pre_ms
         n = int(round((w.pre_ms + w.post_ms) / self.dt_ms))
-        sim, data = self.sim, self.sim.mj_data
+        live = self.begin(t0, w)
+        live.leg_on, live.dlm_on, live.dlm_off = leg_on, dlm_on, dlm_off
+        live.steps(n)
+        return live.finish(cmd, empty)
+
+    def begin(self, t0_ms: float, window: WindowConfig | None = None) -> LiveTrial:
+        """Start a steppable trial at run-clock time t0_ms (reset, settle, record the standing
+        state). Motor onsets are set on the returned object as they become known."""
+        return LiveTrial(self, t0_ms, window or WindowConfig())
+
+
+class LiveTrial:
+    """One trial of the body, advanced step by step (shared by `Body.run` and the closed loop,
+    M4 step 3). leg_on (per side 'l'/'r'), dlm_on and dlm_off are run-clock times (ms) and may
+    be set at any time before the step they affect."""
+
+    def __init__(self, body: Body, t0_ms: float, w: WindowConfig):
+        self.b, self.w, self.t0, self.k = body, w, t0_ms, 0
+        self.leg_on: dict[str, float] = {}
+        self.dlm_on: float | None = None
+        self.dlm_off: float = math.inf
+        sim, data = body.sim, body.sim.mj_data
         sim.reset()
         sim.warmup()
-        z_stand = float(data.xpos[self.thorax_id][2])
-        head0 = data.geom_xpos[self.head_geom].copy()
-        dz_head_stand = float(head0[2] - data.geom_xpos[self.abd_geom][2])
-        dz_head_at = None
-        rec = sim.set_trajectory_recorder(playback_speed=0.05, output_fps=30) if w.record else None
-        every = max(1, int(round(w.sample_ms / self.dt_ms)))
-        traj = {"t_ms": [], "x": [], "y": [], "z": [], "com_x": [], "com_y": [], "com_z": []}
-        ctrl = self.neutral.copy()
-        takeoff_k = None
-        airborne_run = 0
-        need_run = max(1, int(round(1.0 / self.dt_ms)))  # airborne for 1 ms to count
-        prev_pos = data.xpos[self.thorax_id].copy()
-        vel_at, q_at, ang_hist, relanded = None, None, [], False
-        for k in range(n):
-            t = t0 + k * self.dt_ms
-            for s, ton in leg_on.items():
+        self.z_stand = float(data.xpos[body.thorax_id][2])
+        self.head0 = data.geom_xpos[body.head_geom].copy()
+        self.dz_head_stand = float(self.head0[2] - data.geom_xpos[body.abd_geom][2])
+        self.dz_head_at = None
+        self.rec = (
+            sim.set_trajectory_recorder(playback_speed=0.05, output_fps=30) if w.record else None
+        )
+        self.every = max(1, int(round(w.sample_ms / body.dt_ms)))
+        self.traj = {"t_ms": [], "x": [], "y": [], "z": [], "com_x": [], "com_y": [], "com_z": []}
+        self.ctrl = body.neutral.copy()
+        self.takeoff_k = None
+        self.airborne_run = 0
+        self.need_run = max(1, int(round(1.0 / body.dt_ms)))  # airborne for 1 ms to count
+        self.prev_pos = data.xpos[body.thorax_id].copy()
+        self.vel_at, self.q_at, self.ang_hist, self.relanded = None, None, [], False
+
+    @property
+    def t_ms(self) -> float:
+        """Run-clock time of the next step."""
+        return self.t0 + self.k * self.b.dt_ms
+
+    def head_xyz(self) -> np.ndarray:
+        return self.b.sim.mj_data.geom_xpos[self.b.head_geom].copy()
+
+    def steps(self, n: int) -> None:
+        b, c, w = self.b, self.b.cfg, self.w
+        sim, data = b.sim, b.sim.mj_data
+        for _ in range(n):
+            k = self.k
+            t = self.t0 + k * b.dt_ms
+            for s, ton in self.leg_on.items():
                 if t >= ton:
-                    for i, target in zip(self.jump_idx[s], c.jump_targets, strict=True):
-                        ctrl[i] = target
-            sim.set_actuator_inputs(self.fly.name, self.Act.POSITION, ctrl)
+                    for i, target in zip(b.jump_idx[s], c.jump_targets, strict=True):
+                        self.ctrl[i] = target
+            sim.set_actuator_inputs(b.fly.name, b.Act.POSITION, self.ctrl)
             fz = (
-                c.dlm_force_bw * self.weight
-                if (dlm_on is not None and dlm_on <= t < dlm_off)
+                c.dlm_force_bw * b.weight
+                if (self.dlm_on is not None and self.dlm_on <= t < self.dlm_off)
                 else 0.0
             )
-            data.xfrc_applied[self.thorax_id, :] = 0.0
-            data.xfrc_applied[self.thorax_id, 2] = fz
+            data.xfrc_applied[b.thorax_id, :] = 0.0
+            data.xfrc_applied[b.thorax_id, 2] = fz
             sim.step()
-            if rec is not None:
+            if self.rec is not None:
                 sim.record_as_needed()
-            pos = data.xpos[self.thorax_id].copy()
-            if k % every == 0:
-                traj["t_ms"].append(t)
+            pos = data.xpos[b.thorax_id].copy()
+            if k % self.every == 0:
+                self.traj["t_ms"].append(t)
                 for a, v in zip("xyz", pos, strict=True):
-                    traj[a].append(float(v))
-                com = data.subtree_com[self.thorax_id]  # whole-fly centre of mass
+                    self.traj[a].append(float(v))
+                com = data.subtree_com[b.thorax_id]  # whole-fly centre of mass
                 for a, v in zip(("com_x", "com_y", "com_z"), com, strict=True):
-                    traj[a].append(float(v))
-            contact = sim.get_ground_contact_info(self.fly.name)[0]
-            off = bool(np.all(contact == 0)) and pos[2] > z_stand + w.liftoff_clear_mm
-            if takeoff_k is None:
-                airborne_run = airborne_run + 1 if off else 0
-                if airborne_run >= need_run:
-                    takeoff_k = k - need_run + 1
-                    vel_at = (pos - prev_pos) / (self.sim.timestep)
-                    q_at = data.xquat[self.thorax_id].copy()  # orientation at takeoff
-                    dz_head_at = float(
-                        data.geom_xpos[self.head_geom][2] - data.geom_xpos[self.abd_geom][2]
+                    self.traj[a].append(float(v))
+            contact = sim.get_ground_contact_info(b.fly.name)[0]
+            off = bool(np.all(contact == 0)) and pos[2] > self.z_stand + w.liftoff_clear_mm
+            if self.takeoff_k is None:
+                self.airborne_run = self.airborne_run + 1 if off else 0
+                if self.airborne_run >= self.need_run:
+                    self.takeoff_k = k - self.need_run + 1
+                    self.vel_at = (pos - self.prev_pos) / (sim.timestep)
+                    self.q_at = data.xquat[b.thorax_id].copy()  # orientation at takeoff
+                    self.dz_head_at = float(
+                        data.geom_xpos[b.head_geom][2] - data.geom_xpos[b.abd_geom][2]
                     )
             else:
-                if len(ang_hist) < int(10 / self.dt_ms):
-                    ang_hist.append(np.linalg.norm(data.cvel[self.thorax_id][:3]))
-                if np.any(contact > 0) and t - (t0 + takeoff_k * self.dt_ms) > 2.0:
-                    relanded = True
-            prev_pos = pos
+                if len(self.ang_hist) < int(10 / b.dt_ms):
+                    self.ang_hist.append(np.linalg.norm(data.cvel[b.thorax_id][:3]))
+                if np.any(contact > 0) and t - (self.t0 + self.takeoff_k * b.dt_ms) > 2.0:
+                    self.relanded = True
+            self.prev_pos = pos
+            self.k += 1
+
+    def finish(self, cmd: MotorCommands, res: TakeoffResult) -> TakeoffResult:
+        b, c = self.b, self.b.cfg
+        sim, traj = b.sim, self.traj
+        leg_on, dlm_on, dlm_off, t0 = self.leg_on, self.dlm_on, self.dlm_off, self.t0
         jump_on = min(leg_on.values()) if leg_on else None
-        res = empty
         res.jump_onset_ms, res.dlm_onset_ms = jump_on, dlm_on
         res.trajectory = traj
-        res.max_height_mm = float(max(traj["z"]) - z_stand) if traj["z"] else None
-        t_end = t0 + (n - 1) * self.dt_ms
+        res.max_height_mm = float(max(traj["z"]) - self.z_stand) if traj["z"] else None
+        t_end = t0 + (self.k - 1) * b.dt_ms
         res.dlm_on_at_end = bool(
             dlm_on is not None and dlm_on <= t_end < dlm_off and c.dlm_force_bw > 0
         )
-        res.grounded_at_end = bool(np.any(sim.get_ground_contact_info(self.fly.name)[0] > 0))
-        res.head_xyz_standing = tuple(float(v) for v in head0)
-        if dz_head_at is not None:
-            res.head_rise_at_takeoff_mm = dz_head_at - dz_head_stand
-        res.recorded = rec.trajectory if rec is not None else None
-        if takeoff_k is not None:
-            tk = t0 + takeoff_k * self.dt_ms
+        res.grounded_at_end = bool(np.any(sim.get_ground_contact_info(b.fly.name)[0] > 0))
+        res.head_xyz_standing = tuple(float(v) for v in self.head0)
+        if self.dz_head_at is not None:
+            res.head_rise_at_takeoff_mm = self.dz_head_at - self.dz_head_stand
+        res.recorded = self.rec.trajectory if self.rec is not None else None
+        if self.takeoff_k is not None:
+            tk = t0 + self.takeoff_k * b.dt_ms
             res.took_off, res.takeoff_ms = True, tk
             res.ttm_to_liftoff_ms = tk - jump_on if jump_on is not None else None
             # velocity over the 0.5 ms after takeoff (thorax trajectory)
@@ -285,20 +326,19 @@ class Body:
             xyz = np.stack([traj[a] for a in "xyz"], axis=1)
             i0 = int(np.searchsorted(tt, tk))
             i1 = min(i0 + 2, len(tt) - 1)
-            v = (xyz[i1] - xyz[i0]) / ((tt[i1] - tt[i0]) / 1000.0) if i1 > i0 else vel_at
-            sp = float(np.linalg.norm(v))
-            res.takeoff_speed_mm_s = sp
+            v = (xyz[i1] - xyz[i0]) / ((tt[i1] - tt[i0]) / 1000.0) if i1 > i0 else self.vel_at
+            res.takeoff_speed_mm_s = float(np.linalg.norm(v))
             res.launch_angle_deg = float(np.degrees(np.arctan2(v[2], np.linalg.norm(v[:2]))))
-            res.body_pitch_deg, res.body_roll_deg = _pitch_roll_deg(q_at)
+            res.body_pitch_deg, res.body_roll_deg = _pitch_roll_deg(self.q_at)
             res.mean_angular_speed_deg_ms = (
-                float(np.degrees(np.mean(ang_hist)) / 1000.0) if ang_hist else None
+                float(np.degrees(np.mean(self.ang_hist)) / 1000.0) if self.ang_hist else None
             )
-            res.relanded = relanded
+            res.relanded = self.relanded
             if dlm_on is not None and c.dlm_force_bw > 0:
                 tt2 = np.array(traj["t_ms"])
                 z2 = np.array(traj["com_z"])  # whole-fly centre of mass
                 m2 = (tt2 > max(tk, dlm_on) + 1.0) & (tt2 < min(dlm_off, tt2[-1]))
-                if relanded:
+                if self.relanded:
                     m2 &= tt2 < tk + 5.0
                 if m2.sum() > 4:
                     vz = np.diff(z2[m2]) / (np.diff(tt2[m2]) / 1000.0)
