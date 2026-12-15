@@ -199,6 +199,7 @@ def run_trial_3d(
     if record:  # finer video timing than the takeoff runs
         live.rec = body.sim.set_trajectory_recorder(playback_speed=playback, output_fps=30)
     aim = tuple(float(x) for x in live.head_xyz())
+    eye_standing = np.asarray(aim)  # drift reference (before any rolling re-aim)
     if rolling:
         aim = (aim[0], aim[1], float(path_kw["r_mm"]))
     path = SpherePath(aim=aim, **path_kw)
@@ -210,7 +211,7 @@ def run_trial_3d(
     spikes, first = [], {"TTMn": None, "DLMn": None}
     near = path.r_mm + 4.0  # check geoms when the centre is this close to the centre of mass
     min_clear, contact = math.inf, None
-    drift, eye0 = 0.0, np.asarray(aim)
+    drift, eye0 = 0.0, eye_standing
 
     def place(t_ms, _data):
         cen = path.centre(t_ms)

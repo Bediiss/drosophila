@@ -108,3 +108,37 @@ def test_ceiling_is_a_real_obstacle():
     live2.dlm_on = 103.82
     live2.steps(1400)
     assert live2.obstacle_ms is None and live2.takeoff_k is not None
+
+
+def test_rolling_trial_drift_is_measured_from_the_eye():
+    """Regression: the rolling re-aim (centre at height r) must not leak into the drift."""
+    pytest.importorskip("flygym")
+    from drosophila.connectome.cache import REPO_ROOT
+
+    if not (REPO_ROOT / "data/processed/escape_subgraph/nodes.parquet").exists():
+        pytest.skip("needs the local escape subgraph (data/)")
+    import pandas as pd
+
+    from drosophila.body.closed_loop import output_cells
+    from drosophila.body.suite import coupling_from_files
+    from drosophila.body.takeoff import Body
+    from drosophila.body.threat3d import run_trial_3d
+    from drosophila.experiments.baseline import load_baseline
+
+    b = load_baseline()
+    cells = output_cells(b, pd.read_parquet(REPO_ROOT / b.config["subgraph_dir"] / "nodes.parquet"))
+    sc = build_scene("rolling", 5.0)
+    body = Body(
+        coupling_from_files("configs/m4_body.yaml", {"adhesion_gain": 10.0}), arena=sc.arena
+    )
+    tr = run_trial_3d(
+        b,
+        body,
+        cells,
+        dict(r_mm=5.0, rv_ms=8.0, elevation_deg=0.0, onset_ms=100.0),
+        1,
+        tail_ms=30.0,
+        rolling=True,
+    )
+    assert tr.standing_drift_mm < 0.001
+    assert tr.path.aim[2] == pytest.approx(5.0)  # centre rolls at height r
