@@ -1085,9 +1085,35 @@ Owner decision 2026-12-15: PSI → DLMn at 300 mV, freeze M2. **The frozen model
    loom stop, because it is fitted across von Reyn's instantaneous drop.
 4. **The model runs at about 0.3× real time** (one fly); optimise after M4.
 
+### M3 steps 1–2 done; full run held at the agreement check (2026-12-15)
+
+Owner approved M3 steps 1–3 (stop early only if the full run disagrees with the frozen M2 CIs).
+Commits `c3c5034` (runner), `5ce2a53` (report), plus a report fix (error bars clipped at 0).
+
+- **Full run** `data/runs/m3/m3_full_20261215` (git `5ce2a53`, clean tree): 35 jobs, 4,415
+  simulated trial-seconds, **334 s on 6 workers × 4 threads**.
+- **E1 P(GF), 300 trials:** 0.28 / 0.40 / 0.20 / 0.11 / 0.12 at r/v 8 / 14 / 40 / 70 / 140.
+  - Slope −19.6%/decade, 95% CI [−24.1, −15.0] (von Reyn −19.3).
+  - Size threshold 45°, R² 0.79, n 335.
+  - False alarms 0.
+- **E2–E4:** as frozen.
+  - Vm peaks 2.97 / 2.82 / 2.30 / 1.58 mV at r/v 10 / 20 / 40 / 80; post-stop +0.02 to +0.04
+    vs −0.63 mV (parked).
+  - Silencing directions hold; with the GF silenced, 0 outputs.
+  - TTMn, PSI and DLMn follow 100%; GF → DLMn 2.4 ms; 0 spikes at rest.
+- **Agreement check:** the report's rule (a speed agrees if either run's P lies inside the
+  other's 95% CI) flags **r/v 14**: 0.40 [0.35, 0.46] against frozen 0.34 [0.29, 0.39]. The
+  other four speeds agree.
+  - A two-sample test finds no difference: per speed z = −0.44, 1.69, −0.81, −0.25, 0.01;
+    r/v 14 p = 0.09; χ² 3.76, 5 df, p = 0.59.
+  - **The rule is too strict:** with two identical models it flags ≥ 1 of 5 speeds 55% of
+    the time (simulated).
+  - r/v 14 across runs: 0.46 (100 trials), 0.34 (300), 0.40 (300); pooled 0.38 over 700.
+- **Held per the owner's instruction:** no write-up until the owner decides.
+
 ## In progress
 
-Nothing is half-written; every change is committed. **M2 is complete and frozen** (2026-12-15). Next: propose the M3 plan (experiment runner + report) for approval.
+Nothing is half-written; every change is committed. M3 steps 1–2 are done and the full run is complete; step 3's write-up is held because the report's agreement rule flagged r/v 14 (statistically consistent, see "M3 steps 1–2 done"). Owner decides.
 
 ## Decisions made
 
