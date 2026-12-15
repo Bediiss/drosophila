@@ -1,0 +1,39 @@
+# 3D phase 2: perch, 30 deg slope, ceiling, rolling sphere (owner, 2026-12-15). Body/arena only.
+# Usage: uv run python scripts/threat3d_phase2.py configs/threat3d_phase2.yaml [--workers 8] [--smoke]
+baseline_config: configs/m2_baseline.yaml
+body_config: configs/m4_body.yaml
+adhesion_gain: 10.0
+seed: 20261217        # = phase 1: same brains, trial by trial (paired with phase 1's flat level cells)
+onset_ms: 400
+tail_ms: 300
+chunk: 50
+r_mm: 5.0
+rv_ms: [14, 40]
+trials: 30
+runs:                 # scene -> coupling variants
+  perch: {coupled: {}, ttmn_only: {dlm_force_bw: 0.0}}
+  slope: {coupled: {}}
+  ceiling: {coupled: {}}
+  rolling: {coupled: {}}
+
+checks:               # quick body-only checks (no brain): standing drift and a synthetic jump
+  stand_ms: 2200
+  slope_no_adhesion_control: true
+
+clips:                # composite (two cameras side by side), trimmed to onset - 50 ms
+  camera_res: [400, 560]
+  playback: 0.05
+  pre_onset_ms: 50
+  tail_after_decided_ms: 80
+  list:               # scene, variant, which trial to show
+    - {scene: perch, variant: coupled, pick: escape}
+    - {scene: perch, variant: ttmn_only, pick: same_as_perch_escape}
+    - {scene: slope, variant: coupled, pick: takeoff}
+    - {scene: rolling, variant: coupled, pick: takeoff}
+    - {scene: ceiling, variant: coupled, pick: ceiling_contact}
+
+smoke:
+  trials: 1
+  clips: false
+
+output_root: data/runs/3d
