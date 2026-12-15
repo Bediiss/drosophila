@@ -44,6 +44,9 @@ class CouplingConfig:
     dlm_duration_ms: float | None = None  # None = until the end of the window
     stance_kp: float = 50.0
     actuate_tarsi: bool = True  # faster than passive tarsi in FlyGym 2.1.1 (step 1 timing)
+    # Tarsal adhesion (3D phase 1): per-leg gain (µN at control 1); 0 = no adhesion actuators
+    # (steps 1-3). On while standing, released on all legs at the TTM muscle onset.
+    adhesion_gain: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -88,7 +91,9 @@ class TakeoffResult:
 class Body:
     """One FlyGym simulation, reused across trials (reset per trial)."""
 
-    def __init__(self, coupling: CouplingConfig | None = None):
+    def __init__(self, coupling: CouplingConfig | None = None, arena=None):
+        """arena: optional body.arena.ArenaConfig (visual threats, cameras) added to the world
+        before compiling; none of it collides with the fly."""
         from flygym import Simulation
         from flygym.anatomy import AxisOrder, SeparateTrochanterFemurJointPreset, Skeleton
         from flygym.compose import (
@@ -126,10 +131,17 @@ class Body:
             kp=self.cfg.jump_kp,
             forcerange=(-self.cfg.jump_force, self.cfg.jump_force),
         )
+        if self.cfg.adhesion_gain > 0:
+            fly.add_leg_adhesion(gain=float(self.cfg.adhesion_gain))
         self.camera = fly.add_tracking_camera()
         world = FlatGroundWorld()
         world.add_fly(fly, (0.0, 0.0, 0.7), Rotation3D("quat", (1, 0, 0, 0)))
+        self.arena = arena
+        if arena is not None:
+            arena.decorate(world.mjcf_root)
         self.sim = Simulation(world)
+        if arena is not None:
+            arena.bind(self.sim.mj_model)
         self.fly = fly
         order = fly.get_actuated_jointdofs_order(ActuatorType.POSITION)
         self.names = [d.name for d in order]
@@ -144,7 +156,9 @@ class Body:
         # head and abdomen are fused into the thorax body (no joints): use their geoms
         self.head_geom = next(i for i in range(m.ngeom) if m.geom(i).name.endswith("c_head"))
         self.abd_geom = next(i for i in range(m.ngeom) if m.geom(i).name.endswith("c_abdomen6"))
-        self.weight = float(m.body_subtreemass[0]) * abs(float(m.opt.gravity[2]))
+        # the fly's own mass (its root's subtree), not the world's: arena bodies don't count
+        root = int(m.body_rootid[self.thorax_id])
+        self.weight = float(m.body_subtreemass[root]) * abs(float(m.opt.gravity[2]))
         self._mujoco = mujoco
         self.dt_ms = self.sim.timestep * 1000.0
 
@@ -223,10 +237,16 @@ class LiveTrial:
     def __init__(self, body: Body, t0_ms: float, w: WindowConfig):
         self.b, self.w, self.t0, self.k = body, w, t0_ms, 0
         self.leg_on: dict[str, float] = {}
+        self.on_step = None  # optional callback(t_ms, mj_data) before each physics step
         self.dlm_on: float | None = None
         self.dlm_off: float = math.inf
         sim, data = body.sim, body.sim.mj_data
         sim.reset()
+        self.adhesive = body.cfg.adhesion_gain > 0
+        if self.adhesive:
+            sim.set_leg_adhesion_states(body.fly.name, np.ones(6))
+        if body.arena is not None:
+            body.arena.park(data)  # threats out of view until placed
         sim.warmup()
         self.z_stand = float(data.xpos[body.thorax_id][2])
         self.head0 = data.geom_xpos[body.head_geom].copy()
@@ -263,6 +283,11 @@ class LiveTrial:
                     for i, target in zip(b.jump_idx[s], c.jump_targets, strict=True):
                         self.ctrl[i] = target
             sim.set_actuator_inputs(b.fly.name, b.Act.POSITION, self.ctrl)
+            if self.adhesive and self.leg_on and t >= min(self.leg_on.values()):
+                sim.set_leg_adhesion_states(b.fly.name, np.zeros(6))  # released at TTM onset
+                self.adhesive = False
+            if self.on_step is not None:
+                self.on_step(t, data)  # e.g. move mocap threats to their position at t
             fz = (
                 c.dlm_force_bw * b.weight
                 if (self.dlm_on is not None and self.dlm_on <= t < self.dlm_off)
