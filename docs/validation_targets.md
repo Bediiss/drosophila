@@ -275,7 +275,9 @@ Sources added:
 | GF → DLM muscle latency | **1.25 ± 0.10 ms** | von Reyn 2014 (citing earlier work) | verified (citation of earlier work) |
 | Wings in short-mode escapes | raised > 45° in only 5.6% of short-mode escapes (long mode 94.4%) | von Reyn 2014 | verified (full text, M0) |
 | Escape vs voluntary takeoff | escapes: wings pulled down, faster but tumbling flight, more leg power | Card & Dickinson 2008, *J Exp Biol* 211:341–353 | abstract only (full text unreachable, 403) |
-| Takeoff speed, launch angle | reported in Card & Dickinson 2008 (J Exp Biol) | — | **not extracted** (paper unreachable); model values are unvalidated |
+| Escape takeoff speed | **0.48 m/s** (escape) vs 0.28 m/s (voluntary), attributed to Card & Dickinson 2008 | Das S, Patel Y, Wang K, Tower J (2026) *Insects* 17(6):624, PMC13299798, §2.6.2 | **attributed** (secondary source, verified; primary paper and thesis not read) |
+| Upjump takeoff speed (not escapes) | about 610 mm/s, an *estimate* assuming a 45° jump angle | Zumstein et al., as cited by Das et al. 2026, §4.3 | verified as cited; the 45° is an assumption, not a measured escape angle |
+| Escape launch angle; pitch at takeoff; peak accelerations | owner-supplied (about 45°; 39 of 43 head-up; 112 / 107 m/s²) | Card thesis (Caltech 2009, doi:10.7907/PR7S-Y618) | **not verified**: thesis PDF > 10 MB, not fetched |
 | Jump direction | flies adjust posture about 200 ms before takeoff so that leg extension carries them away from the loom | Card & Dickinson 2008, *Curr Biol* 18:1300–1307 | verified (full text); not modelled (GF short mode has no planning) |
 | GF-driven escapes are shorter | GF-driven (short-mode) escapes end sooner after a fast loom (r/v 10), which promotes survival | Chai et al. 2025, *Proc R Soc B* 292:20241724, PMC12115834 | verified (Results text; values in figures) |
 | Left–right coupling in the GF system | GF–GCI ShakB(N+16) gap junctions "believed to synchronize" the GFs; weak contralateral GF dye coupling; PSI axons and TTMn medial dendrites synapse at the midline | Phelan et al. 2008, *Curr Biol* 18:1955–1960, PMC2663713 | verified (text, figure legends) |

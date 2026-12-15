@@ -177,7 +177,11 @@ def figures(b: pd.DataFrame, traj: pd.DataFrame, s: dict, fig_dir: Path, r_main:
     # 1. takeoff and escape probability vs r/v (control)
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.6), sharey=True)
     for ax, col, title in (
-        (axes[0], "p_takeoff", "P(takeoff)"),
+        (
+            axes[0],
+            "p_takeoff",
+            "P(takeoff): identical for all variants (every TTMn trial takes off)",
+        ),
         (axes[1], "p_escape", f"P(escape), object r = {r_main:g} mm"),
     ):
         for v, colr in (("coupled", BLUE), ("literal", ORANGE), ("coupled_ttmn_only", GREEN)):

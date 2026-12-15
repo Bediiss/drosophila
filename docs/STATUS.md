@@ -1190,9 +1190,47 @@ sensitivity check (ADR 0010). Step 1 only, then stop.
 - **Physics speed:** actuated vs unactuated tarsi show no consistent difference (0.75–0.86× vs
   0.66–0.81× real time, 3 alternating repeats); tarsi stay actuated.
 
+### M4 step 2: open-loop body on M3 spikes (2026-12-15)
+
+Owner approved step 2 with three details (object geometry, frame/pitch/d_DLM checks, keep it
+fast). Commits `7db0ca1` (suite, report, renders), `6151508` (escape scoring fix), plus the
+report-title fix. ADR 0011 (object geometry and escape scoring). Run
+`data/runs/m4/m4_open_loop_20261215b`: 1,086 trials simulated in 49 s on 6 workers, plus 4,964
+no-spike trials scored analytically.
+
+- **Takeoff = GF response:** every TTMn trial takes off, so P(takeoff) equals M3's P(GF):
+  0.28 / 0.40 / 0.20 / 0.11 / 0.12 at r/v 8 / 14 / 40 / 70 / 140. 99–100% of takeoffs come
+  before collision (median 13, 23, 64, 131 and 311 ms before).
+- **Escape** (object r = 5 mm, coupled): P(escape) 0.16 / 0.40 / 0.20 / 0.11 / 0.12. Given a
+  takeoff, 59% / 98% / 100% / 100% / 100% clear the object. At r/v 8 the fly rises only 13 ms
+  before contact.
+- **Sensitivity to object size:** with r = 2.5 mm nearly every takeoff escapes; with r = 10 mm
+  the fast looms fail (r/v 8: 0%, 14: 21% of takeoffs).
+- **Literal one-sided mapping** (sensitivity): 223 mm/s, |roll| 45° at takeoff. P(escape) 0.01 /
+  0.26 / 0.20 / 0.11 / 0.12. One-sided trials escape 57–64%, two-sided 93% (coupled: 88–96%).
+- **TTMn only (no DLM force):** the fly falls back (relanded 100%, max height 5.2 mm). P(escape)
+  0.00–0.07; it escapes only some slow looms.
+- **Silencing** (coupled): GF silenced, 0 takeoffs; LC4 silenced, 0.00–0.08; LPLC2 silenced,
+  0.00–0.08. Takeoffs follow the GF.
+- **Kinematics** (coupled, control; deterministic, identical in every trial):
+  - TTM → liftoff 5.09 ms, 418 mm/s (attributed escape value 480 mm/s, −13%), launch 64°,
+    pitch −47°.
+  - The fly jumps **backward** and up, away from the object (about −4 mm in x).
+- **Checks:**
+  - 0 false takeoffs in 10 standing controls (max drift 0.5 µm).
+  - **Pitch −47° is nose-up**, from the render and from the head rising 1.54 mm relative to the
+    abdomen tip in 100% of coupled takeoffs.
+  - **The DLM force is world +z:** centre-of-mass vertical speed SD 0.30 mm/s while tumbling.
+  - **d_DLM sensitivity** (40 trials): DLM onset 3.11 ms after the GF (model) vs 1.25 ms
+    (biological). Speed 418 vs 407 mm/s, launch 64 vs 65°, escape 0.93 vs 0.90. A small effect.
+- **Renders** (`media/`, headless `render_trajectories`): escape at r/v 40 (coupled, literal,
+  TTMn-only) and a standing control.
+- **The body has no trial variability:** spread across trials comes only from brain timing and
+  sides. Postural variation and pre-takeoff leaning (Card & Dickinson 2008) aren't modelled.
+
 ## In progress
 
-Nothing is half-written; every change is committed. M4 step 1 is done (body, ADR 0010, jump calibration). Waiting for the owner's review before step 2 (open-loop runner).
+Nothing is half-written; every change is committed. M4 step 2 is done (open-loop body suite, ADR 0011). Waiting for the owner's review before step 3 (`LIFNetwork.step` and the causal closed-loop world).
 
 ## Decisions made
 
