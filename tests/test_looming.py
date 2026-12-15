@@ -221,8 +221,13 @@ def test_causal_encoder_delays_and_appearance():
     th = np.zeros(3000)
     th[1000:] = np.linspace(10, 60, 2000)
     r = e.rates_from_theta(th)
-    assert int(np.argmax(r["LPLC2"] > 0)) == 1000 + e.k_s  # von Reyn size delay - 1.8 ms
-    assert r["LC4"].max() < 30  # no spike from the object appearing at 10 deg
+    # size drive is gated on dtheta > 0, and dtheta is 0 on the appearance step (sample 1000),
+    # so it starts at sample 1001, then the delay (von Reyn size delay - 1.8 ms) applies
+    assert int(np.argmax(r["LPLC2"] > 0)) == 1001 + e.k_s
+    assert r["LC4"][1000 + e.k_v] == 0.0  # the appearance step itself drives nothing
+    lm = Loom(rv_ms=40, onset_ms=200)  # a real loom: no onset spike either
+    real = e.rates_from_theta(lm.theta(np.arange(0, 1200, DT)))
+    assert real["LC4"].max() < 30
 
 
 def test_causal_encoder_is_causal():

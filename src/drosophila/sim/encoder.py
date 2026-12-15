@@ -278,7 +278,7 @@ class CausalLoomEncoder:
         visible_before = self.th_prev is not None and self.th_prev > 0
         thd = (th - self.th_prev) / self.dt if visible_before else 0.0
         self.th_prev = th
-        y_v = max(float(velocity_exc(thd) - velocity_exc(0.0)), 0.0)
+        y_v = max(float(velocity_exc(thd) - velocity_exc(0.0)), 0.0) if thd > 0 else 0.0
         y_v /= float(velocity_exc(np.inf) - velocity_exc(0.0))
         y_s = float(size_exc(th)) / 1.7 * (thd > 0)
         out = {}
