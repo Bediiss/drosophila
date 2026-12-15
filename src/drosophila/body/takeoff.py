@@ -53,6 +53,9 @@ class WindowConfig:
     sample_ms: float = 0.5  # trajectory sampling
     liftoff_clear_mm: float = 0.05  # thorax must rise this far above standing height
     record: bool = False  # FlyGym trajectory recorder (for rendering afterwards)
+    # Simulate a trial with no motor spikes anyway (standing control), from this anchor time
+    # (run clock, e.g. collision - 100 ms); None = skip physics and report no takeoff.
+    standing_anchor_ms: float | None = None
 
 
 @dataclass
@@ -74,6 +77,9 @@ class TakeoffResult:
     relanded: bool | None
     takeoff_before_collision: bool | None
     trajectory: dict = field(default_factory=dict)  # t_ms, x, y, z (thorax)
+    head_xyz_standing: tuple | None = None  # approach axis point for escape scoring
+    head_rise_at_takeoff_mm: float | None = None  # (head - abdomen tip) z, takeoff minus standing
+    vz_sd_airborne_dlm_mm_s: float | None = None  # centre-of-mass vz SD; ~0 => DLM force world +z
     recorded: object = None
 
 
@@ -133,6 +139,9 @@ class Body:
 
         m = self.sim.mj_model
         self.thorax_id = next(i for i in range(m.nbody) if m.body(i).name.endswith("c_thorax"))
+        # head and abdomen are fused into the thorax body (no joints): use their geoms
+        self.head_geom = next(i for i in range(m.ngeom) if m.geom(i).name.endswith("c_head"))
+        self.abd_geom = next(i for i in range(m.ngeom) if m.geom(i).name.endswith("c_abdomen6"))
         self.weight = float(m.body_subtreemass[0]) * abs(float(m.opt.gravity[2]))
         self._mujoco = mujoco
         self.dt_ms = self.sim.timestep * 1000.0
@@ -172,7 +181,9 @@ class Body:
             None,
         )
         if onset is None:
-            return empty  # no motor output: the fly keeps standing
+            if w.standing_anchor_ms is None:
+                return empty  # no motor output: the fly keeps standing (scored analytically)
+            onset = w.standing_anchor_ms + w.pre_ms  # standing control: physics, no commands
         # muscle onset per leg (run clock)
         leg_on: dict[str, float] = {}
         if first_ttm is not None:
@@ -195,9 +206,12 @@ class Body:
         sim.reset()
         sim.warmup()
         z_stand = float(data.xpos[self.thorax_id][2])
+        head0 = data.geom_xpos[self.head_geom].copy()
+        dz_head_stand = float(head0[2] - data.geom_xpos[self.abd_geom][2])
+        dz_head_at = None
         rec = sim.set_trajectory_recorder(playback_speed=0.05, output_fps=30) if w.record else None
         every = max(1, int(round(w.sample_ms / self.dt_ms)))
-        traj = {"t_ms": [], "x": [], "y": [], "z": []}
+        traj = {"t_ms": [], "x": [], "y": [], "z": [], "com_z": []}
         ctrl = self.neutral.copy()
         takeoff_k = None
         airborne_run = 0
@@ -226,6 +240,7 @@ class Body:
                 traj["t_ms"].append(t)
                 for a, v in zip("xyz", pos, strict=True):
                     traj[a].append(float(v))
+                traj["com_z"].append(float(data.subtree_com[self.thorax_id][2]))  # whole fly
             contact = sim.get_ground_contact_info(self.fly.name)[0]
             off = bool(np.all(contact == 0)) and pos[2] > z_stand + w.liftoff_clear_mm
             if takeoff_k is None:
@@ -234,6 +249,9 @@ class Body:
                     takeoff_k = k - need_run + 1
                     vel_at = (pos - prev_pos) / (self.sim.timestep)
                     q_at = data.xquat[self.thorax_id].copy()  # orientation at takeoff
+                    dz_head_at = float(
+                        data.geom_xpos[self.head_geom][2] - data.geom_xpos[self.abd_geom][2]
+                    )
             else:
                 if len(ang_hist) < int(10 / self.dt_ms):
                     ang_hist.append(np.linalg.norm(data.cvel[self.thorax_id][:3]))
@@ -245,6 +263,9 @@ class Body:
         res.jump_onset_ms, res.dlm_onset_ms = jump_on, dlm_on
         res.trajectory = traj
         res.max_height_mm = float(max(traj["z"]) - z_stand) if traj["z"] else None
+        res.head_xyz_standing = tuple(float(v) for v in head0)
+        if dz_head_at is not None:
+            res.head_rise_at_takeoff_mm = dz_head_at - dz_head_stand
         res.recorded = rec.trajectory if rec is not None else None
         if takeoff_k is not None:
             tk = t0 + takeoff_k * self.dt_ms
@@ -264,6 +285,15 @@ class Body:
                 float(np.degrees(np.mean(ang_hist)) / 1000.0) if ang_hist else None
             )
             res.relanded = relanded
+            if dlm_on is not None and c.dlm_force_bw > 0:
+                tt2 = np.array(traj["t_ms"])
+                z2 = np.array(traj["com_z"])  # whole-fly centre of mass
+                m2 = (tt2 > max(tk, dlm_on) + 1.0) & (tt2 < min(dlm_off, tt2[-1]))
+                if relanded:
+                    m2 &= tt2 < tk + 5.0
+                if m2.sum() > 4:
+                    vz = np.diff(z2[m2]) / (np.diff(tt2[m2]) / 1000.0)
+                    res.vz_sd_airborne_dlm_mm_s = float(np.std(vz))
             res.takeoff_before_collision = (
                 bool(tk < cmd.collision_ms) if not math.isnan(cmd.collision_ms) else None
             )

@@ -1,0 +1,42 @@
+# M4 step 2: open-loop body runs on the M3 output spikes (owner approval 2026-12-15).
+# Usage: uv run python scripts/m4_run.py configs/m4_suite.yaml [--smoke] [--workers N]
+# Read-only on the brain: consumes data/runs/m3/<run>/ (docs/m3_outputs.md).
+m3_run: data/runs/m3/m3_full_20261215
+body_config: configs/m4_body.yaml        # calibrated coupling (ADR 0010)
+
+# Physical looming object (r/v fixes only the ratio). A disc of radius r approaches head-on along
+# the fly's long axis at head height, speed v = r / (r/v). Reused by the closed loop (step 3).
+object:
+  r_mm: 5.0                              # main (assumed, documented)
+  r_mm_sensitivity: [2.5, 10.0]          # scored on the same trajectories
+  clearance_margin_mm: 0.5               # thorax half-width
+
+window:
+  pre_ms: 5.0
+  post_min_ms: 100.0                     # at least this long after the first motor spike,
+  past_collision_ms: 30.0                # and until collision + this (contact can come later)
+
+variants:                                # coupling overrides on top of the calibrated config
+  coupled: {mode: coupled}
+  literal: {mode: literal}               # sensitivity: one-sided TTMn -> one leg
+  coupled_ttmn_only: {mode: coupled, dlm_force_bw: 0.0}
+  coupled_dlm_bio_latency: {mode: coupled, dlm_delay_ms: -1.15}  # DLM onset ~ GF + 1.25 ms
+
+runs:                                    # which trials each variant gets
+  coupled: {conditions: [control, silence_LC4, silence_LPLC2, silence_GF]}
+  literal: {conditions: [control]}
+  coupled_ttmn_only: {conditions: [control]}
+  coupled_dlm_bio_latency: {conditions: [control], per_rv: 8}   # small subset
+standing_controls: {n: 10, condition: control}   # zero-spike trials simulated as standing
+
+render:                                  # clips re-simulated with the trajectory recorder
+  camera_res: [240, 320]
+  clips: 4                               # escape (coupled), literal, TTMn-only, standing
+seed: 4                                  # for subset/clip selection
+
+smoke:
+  max_trials_per_variant: 3
+  standing_controls: {n: 1, condition: control}
+  render: {clips: 0}
+
+output_root: data/runs/m4
