@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Drosophila sandbox: the real 1,099-neuron escape circuit</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+  {"imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }}
+  </script>
+</head>
+<body>
+  <canvas id="view"></canvas>
+
+  <div id="status" class="panel">
+    <div class="title">Virtual <i>Drosophila</i> &middot; MaleCNS escape circuit</div>
+    <div id="clock"></div>
+    <div id="modeline"></div>
+    <div id="beings"></div>
+    <div id="seen"></div>
+    <div id="stats"></div>
+    <div id="events"></div>
+  </div>
+
+  <div id="brain" class="panel">
+    <div class="ptitle">Brain X-ray <span class="dim">(frozen v1.0.0 connectome, live)</span></div>
+    <div class="label">GF membrane potential (mV re rest), last 300 ms <span class="dim">&mdash; threshold 4.0 mV</span></div>
+    <canvas id="vgf" width="640" height="230"></canvas>
+    <div class="legend"><span class="sw r"></span>GF right <span class="sw l"></span>GF left <span class="sw th"></span>threshold <span class="sw sp"></span>GF spike</div>
+    <div class="label">What the fly sees: threat angular size &theta; (deg)</div>
+    <canvas id="theta" width="640" height="90"></canvas>
+    <div class="label">Circuit</div>
+    <svg id="circuit" viewBox="0 0 320 120"></svg>
+    <div class="label">All 1,099 neurons <span class="dim">(flash = spike)</span></div>
+    <canvas id="raster" width="640" height="200"></canvas>
+    <div class="rules">Game rules (not the validated model): kinematic body; takeoff 418&nbsp;mm/s at 65&deg; turned away from the threat;
+      one shared LC4/LPLC2 rate; rear blind spot &plusmn;150&deg;; spider = its 4&nbsp;mm body sphere. The reflex itself (encoder &rarr; GF &rarr; TTMn/DLMn) is the real circuit.</div>
+  </div>
+
+  <div id="pip" class="pipframe"><span>fly-eye view</span></div>
+
+  <div id="dvr" class="panel">
+    <div class="row">
+      <button id="b-gfprev" title="previous GF spike">&#9198; GF</button>
+      <button id="b-back" title="back 2 s">&#9194; 2 s</button>
+      <button id="b-play" title="play / pause (space)">&#9208;</button>
+      <button id="b-gfnext" title="next GF spike">GF &#9197;</button>
+      <button id="b-live" class="live">LIVE</button>
+      <span class="sep"></span>
+      <span class="dim">speed</span>
+      <button class="spd" data-v="0.02">0.02&times;</button>
+      <button class="spd" data-v="0.1">0.1&times;</button>
+      <button class="spd" data-v="1">1&times;</button>
+      <button class="spd" data-v="5">5&times;</button>
+      <label class="chk"><input type="checkbox" id="c-bullet" checked> auto bullet-time</label>
+      <span class="sep"></span>
+      <button id="b-attack" class="attack">&#128375; Spider attack!</button>
+      <label class="sl">lunge r/v <input type="range" id="s-rv" min="8" max="80" step="1" value="30"><span id="v-rv"></span></label>
+    </div>
+    <canvas id="timeline" width="1600" height="44"></canvas>
+    <div class="row">
+      <span class="dim">camera</span>
+      <button class="cam" data-v="follow">follow fly</button>
+      <button class="cam" data-v="overview">overview</button>
+      <label class="chk"><input type="checkbox" id="c-pip" checked> fly-eye view</label>
+      <span class="sep"></span>
+      <label class="sl">time of day <input type="range" id="s-tod" min="0" max="1" step="0.001"><span id="v-tod"></span></label>
+      <label class="sl">day length
+        <select id="s-clock"><option value="0">frozen</option><option value="0.5">4 min</option>
+        <option value="1" selected>2 min</option><option value="4">30 s</option></select></label>
+    </div>
+  </div>
+  <div id="conn">connecting to the brain&hellip;</div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

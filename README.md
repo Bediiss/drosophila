@@ -69,6 +69,33 @@ frozen; see `docs/STATUS.md` for the full record.
     `p2_ceiling_coupled_hit.mp4`, `p2_slope_coupled_escape.mp4`,
     `p2_rolling_coupled_escape.mp4`.
 
+## Sandbox: play with the real brain in 3D (side project on top of v1.0.0)
+
+A browser sandbox where the frozen 1,099-neuron escape circuit lives in a miniature forest clearing.
+The fly explores by day and hides under mushrooms and leaves at night. A spider patrols, stalks and
+lunges. The fly's **escape reflex is the real connectome**:
+
+- it sees the spider's live angular size from its own head, with a rear blind spot of ±150° and
+  no view through cover;
+- that drives the causal LC4/LPLC2 encoder;
+- the GF → TTMn / DLMn spikes launch the calibrated jump (418 mm/s, 65°) and the wing force.
+
+Everything else is a scripted game controller, labelled in the HUD.
+
+```bash
+uv run --group world python -m drosophila.world      # opens http://127.0.0.1:8765
+```
+
+- **Brain X-ray HUD:** live GF voltage against the 4 mV threshold, θ, the circuit, and all
+  1,099 neurons.
+- **DVR:** pause, 0.02× to 5×, auto bullet-time on GF spikes, rewind and scrub the last 20 s, and
+  jump to GF spikes.
+- **Spider:** an on-demand attack button and a lunge-speed slider.
+- **Brain kernel:** numba (`src/drosophila/world/brain_rt.py`), checked against the frozen torch
+  simulator by `scripts/world_brain_check.py`. Spikes are identical under deterministic drive,
+  P(GF) agrees statistically, and it runs at 18× real time.
+- **Needs internet in the browser** (Three.js from a CDN). Nothing in v1.0.0 changed.
+
 ## Setup
 
 Requires [uv](https://docs.astral.sh/uv/) and Python 3.12 (FlyGym 2.x; ADR 0009).

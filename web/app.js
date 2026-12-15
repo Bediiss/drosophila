@@ -1,0 +1,170 @@
+// Sandbox client: connects to the local brain/world server and renders it.
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { W, buildWorld, buildSky, setTimeOfDay, makeFly, poseFly, makeSpider, poseSpider } from "./scene.js";
+import { HUD } from "./hud.js";
+
+const canvas = document.getElementById("view");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 4000);
+camera.position.set(14, 9, 16);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.minDistance = 3;
+controls.maxDistance = 900;
+const eyeCam = new THREE.PerspectiveCamera(110, 300 / 190, 0.05, 2000);
+
+const env = buildSky(scene);
+env.scene = scene;
+let world = null, hud = null, fly = null, spider = null, frame = null;
+let camMode = "follow", pip = true, lastFly = new THREE.Vector3(), camReady = false;
+
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+resize();
+
+// ---- connection --------------------------------------------------------------------------
+const ws = new WebSocket(`ws://${location.host}/ws`);
+const send = (o) => ws.readyState === 1 && ws.send(JSON.stringify(o));
+ws.onclose = () => { document.getElementById("conn").style.display = "block";
+  document.getElementById("conn").textContent = "disconnected: is the server still running?"; };
+ws.onmessage = (ev) => {
+  const m = JSON.parse(ev.data);
+  if (m.type === "init") {
+    document.getElementById("conn").style.display = "none";
+    world = buildWorld(scene, m.arena);
+    hud = new HUD(m);
+    fly = makeFly(); spider = makeSpider();
+    scene.add(fly.root, spider.root);
+  } else if (m.type === "frame") {
+    frame = m;
+  }
+};
+
+// ---- controls ----------------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+$("b-play").onclick = () => send({ cmd: "toggle" });
+$("b-live").onclick = () => send({ cmd: "live" });
+$("b-back").onclick = () => send({ cmd: "back", ms: 2000 });
+$("b-gfprev").onclick = () => send({ cmd: "gf_prev" });
+$("b-gfnext").onclick = () => send({ cmd: "gf_next" });
+$("b-attack").onclick = () => send({ cmd: "attack" });
+$("c-bullet").onchange = (e) => send({ cmd: "auto_bullet", value: e.target.checked });
+$("c-pip").onchange = (e) => { pip = e.target.checked; $("pip").style.display = pip ? "block" : "none"; };
+$("s-rv").oninput = (e) => { send({ cmd: "lunge_rv", value: +e.target.value }); };
+$("s-tod").oninput = (e) => send({ cmd: "tod", value: +e.target.value });
+$("s-clock").onchange = (e) => send({ cmd: "clock_rate", value: +e.target.value });
+for (const b of document.querySelectorAll(".spd")) b.onclick = () => send({ cmd: "speed", value: +b.dataset.v });
+for (const b of document.querySelectorAll(".cam")) b.onclick = () => setCam(b.dataset.v);
+let scrubbing = false;
+$("timeline").addEventListener("pointerdown", (e) => { scrubbing = true; if (frame) send({ cmd: "seek", t: hud.timeAt(e, frame) }); });
+window.addEventListener("pointermove", (e) => { if (scrubbing && frame) send({ cmd: "seek", t: hud.timeAt(e, frame) }); });
+window.addEventListener("pointerup", () => { scrubbing = false; });
+window.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT") return;
+  if (e.code === "Space") { send({ cmd: "toggle" }); e.preventDefault(); }
+  if (e.key === "a") send({ cmd: "attack" });
+  if (e.key === "l") send({ cmd: "live" });
+  if (e.key === "ArrowLeft") send({ cmd: "back", ms: e.shiftKey ? 100 : 2000 });
+});
+
+function setCam(m) {
+  camMode = m;
+  if (m === "overview") {
+    controls.target.set(0, 0, 0);
+    camera.position.set(0, 210, 230);
+  } else if (fly) {
+    const p = fly.root.position;
+    controls.target.copy(p);
+    camera.position.copy(p).add(new THREE.Vector3(10, 7, 13));
+  }
+}
+
+// ---- render loop -------------------------------------------------------------------------
+let lastWall = performance.now(), lastTod = -1;
+function fmtTod(t) { const h = Math.floor(t * 24), mm = Math.floor((t * 24 - h) * 60); return `${String(h).padStart(2, "0")}:${String(mm).padStart(2, "0")}`; }
+
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dtWall = Math.min(0.1, (now - lastWall) / 1000);
+  lastWall = now;
+  if (frame && world) {
+    const f = frame;
+    const fp = W(...f.fly.p), sp = W(...f.spider.p);
+    fly.root.position.copy(fp);
+    fly.root.rotation.set(0, f.fly.yaw, 0);
+    fly.body.rotation.z = -f.fly.pitch;
+    poseFly(fly, f.fly, f.t);
+    fly.root.visible = true;
+    spider.root.position.copy(sp);
+    spider.root.rotation.set(0, f.spider.yaw, 0);
+    poseSpider(spider, f.spider);
+    const light = setTimeOfDay(env, world, f.tod, camMode === "follow" ? fp : new THREE.Vector3());
+    spider.eyeMat.emissiveIntensity = 0.3 + 2.5 * light.night;
+    if (!camReady) { setCam(camMode); camReady = true; }
+    if (camMode === "follow") {
+      const d = fp.clone().sub(lastFly);
+      if (d.length() < 50) camera.position.add(d);
+      controls.target.copy(fp);
+    }
+    lastFly.copy(fp);
+    // fly-eye camera
+    const eye = W(f.fly.p[0] + 0.83 * Math.cos(f.fly.yaw), f.fly.p[1] + 0.83 * Math.sin(f.fly.yaw), f.fly.p[2] + 1.1);
+    eyeCam.position.copy(eye);
+    eyeCam.lookAt(W(f.fly.p[0] + 10 * Math.cos(f.fly.yaw), f.fly.p[1] + 10 * Math.sin(f.fly.yaw), f.fly.p[2] + 1.6));
+    hud.update(f, dtWall);
+    hud.drawTimeline(f);
+    status(f);
+    if (Math.abs(f.tod - lastTod) > 0.002 && document.activeElement !== $("s-tod")) { $("s-tod").value = f.tod; lastTod = f.tod; }
+    $("v-tod").textContent = fmtTod(f.tod);
+    $("v-rv").textContent = `${f.lunge_rv} ms (${(4 / f.lunge_rv).toFixed(2)} m/s)`;
+  }
+  controls.update();
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, w, h);
+  renderer.render(scene, camera);
+  if (pip && frame) {
+    const r = $("pip").getBoundingClientRect();
+    renderer.setScissorTest(true);
+    renderer.setScissor(r.left, h - r.bottom, r.width, r.height);
+    renderer.setViewport(r.left, h - r.bottom, r.width, r.height);
+    fly.root.visible = false;
+    renderer.render(scene, eyeCam);
+    fly.root.visible = true;
+    renderer.setScissorTest(false);
+  }
+}
+requestAnimationFrame(animate);
+
+function status(f) {
+  const day = -Math.cos(2 * Math.PI * f.tod) > -0.05;
+  $("clock").innerHTML = `${day ? "&#9728;&#65039; day" : "&#127769; night"} &middot; ${fmtTod(f.tod)}`;
+  const live = f.mode === "live";
+  const sp = f.mode === "replay" ? `replay at ${f.speed}&times;` : f.mode === "paused" ? "paused"
+    : `live ${f.eff_speed < f.speed - 1e-6 ? `<span class="flash">bullet-time ${f.eff_speed.toFixed(2)}&times;</span>` : `${f.speed}&times;`}`;
+  $("modeline").innerHTML = `t = ${(f.t / 1000).toFixed(3)} s &middot; ${sp} &middot; achieved ${f.rtf}&times;`;
+  $("beings").innerHTML = `fly: <b>${f.fly.mode}</b>${f.hidden ? " (hidden)" : ""} &middot; spider: <b>${f.spider.mode}</b>`;
+  const why = f.view === "visible" ? "" : f.view === "blind" ? " (behind: blind spot)" : f.view === "occluded" ? " (out of sight)" : "";
+  $("seen").innerHTML = `threat &theta; = ${f.theta.toFixed(1)}&deg;${why} &middot; LC4 ${f.lc4.toFixed(1)} Hz &middot; LPLC2 ${f.lplc2.toFixed(1)} Hz`;
+  $("stats").innerHTML = `GF spikes ${f.stats.gf_spikes} &middot; escapes ${f.stats.escapes} &middot; caught ${f.stats.caught} &middot; attacks ${f.stats.attacks}`;
+  $("events").innerHTML = f.events.slice(-3).map(([t, e]) => `${(t / 1000).toFixed(3)} s &nbsp;${e}`).join("<br>");
+  $("b-play").innerHTML = f.paused ? "&#9654;" : "&#9208;";
+  $("b-live").classList.toggle("on", live);
+  for (const b of document.querySelectorAll(".spd")) b.classList.toggle("on", +b.dataset.v === f.speed);
+  for (const b of document.querySelectorAll(".cam")) b.classList.toggle("on", b.dataset.v === camMode);
+  $("c-bullet").checked = f.auto_bullet;
+}
+setCam("follow");

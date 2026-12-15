@@ -1,0 +1,226 @@
+"""The miniature clearing: mossy rocks (perches), mushrooms and fern leaves (cover), food.
+
+Units mm, z up, ground at z = 0. Everything here is static geometry plus the two visibility
+rules the brain's input depends on:
+
+- line of sight: the segment between two eyes is blocked by rocks (ellipsoids), mushroom stems
+  (vertical cylinders) and caps (horizontal slabs), and leaves (tilted ellipses);
+- shelter: under a low mushroom cap or a fern leaf the fly is hidden: anything seen between a
+  point inside a shelter and a point outside it is blocked (the gills / the drooping leaf).
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class Rock:
+    x: float
+    y: float
+    rx: float  # horizontal radii
+    ry: float
+    h: float  # height of the top (z)
+
+    @property
+    def top(self) -> np.ndarray:
+        return np.array([self.x, self.y, self.h])
+
+
+@dataclass(frozen=True)
+class Mushroom:
+    x: float
+    y: float
+    stem_r: float
+    cap_z: float  # underside of the cap
+    cap_r: float
+    cap_th: float
+    glow: bool = False
+
+    def shelter(self, p) -> bool:
+        return math.hypot(p[0] - self.x, p[1] - self.y) < 0.8 * self.cap_r and p[2] < self.cap_z
+
+
+@dataclass(frozen=True)
+class Fern:
+    x: float
+    y: float
+    yaw: float  # rad, leaf axis
+    length: float  # along the axis (half-length)
+    width: float  # half-width
+    z: float  # height of the blade
+
+    def shelter(self, p) -> bool:
+        dx, dy = p[0] - self.x, p[1] - self.y
+        c, s = math.cos(self.yaw), math.sin(self.yaw)
+        u, v = c * dx + s * dy, -s * dx + c * dy
+        return (u / self.length) ** 2 + (v / self.width) ** 2 < 0.7 and p[2] < self.z
+
+
+@dataclass
+class Arena:
+    radius: float = 115.0
+    rocks: list[Rock] = field(default_factory=list)
+    mushrooms: list[Mushroom] = field(default_factory=list)
+    ferns: list[Fern] = field(default_factory=list)
+    food: list[tuple[float, float]] = field(default_factory=list)
+
+    # ---- visibility ------------------------------------------------------------------------
+    def sheltered(self, p) -> bool:
+        return any(m.shelter(p) for m in self.mushrooms) or any(f.shelter(p) for f in self.ferns)
+
+    def shelter_id(self, p):
+        for i, m in enumerate(self.mushrooms):
+            if m.shelter(p):
+                return ("m", i)
+        for i, f in enumerate(self.ferns):
+            if f.shelter(p):
+                return ("f", i)
+        return None
+
+    def blocked(self, a, b) -> bool:
+        """Is the line of sight between points a and b blocked?"""
+        a = (float(a[0]), float(a[1]), float(a[2]))
+        b = (float(b[0]), float(b[1]), float(b[2]))
+        if self.shelter_id(a) != self.shelter_id(b):
+            return True  # one end is tucked under cover, the other isn't
+        for r in self.rocks:
+            if _seg_ellipsoid(a, b, r):
+                return True
+        for m in self.mushrooms:
+            if _seg_vcyl(a, b, m.x, m.y, m.stem_r, m.cap_z):
+                return True
+            if _seg_slab(a, b, m.x, m.y, m.cap_r, m.cap_z, m.cap_z + m.cap_th):
+                return True
+        return any(_seg_leaf(a, b, f) for f in self.ferns)
+
+    # ---- navigation helpers ----------------------------------------------------------------
+    def obstacle_push(self, p, margin: float = 1.0) -> np.ndarray:
+        """A horizontal push out of rock footprints and stems (for walkers on the ground)."""
+        push = np.zeros(2)
+        for r in self.rocks:
+            dx, dy = p[0] - r.x, p[1] - r.y
+            q = math.hypot(dx / (r.rx + margin), dy / (r.ry + margin))
+            if q < 1.0 and q > 1e-9:
+                push += np.array([dx, dy]) / max(math.hypot(dx, dy), 1e-9) * (1.0 - q) * 4.0
+        for m in self.mushrooms:
+            dx, dy = p[0] - m.x, p[1] - m.y
+            d = math.hypot(dx, dy)
+            if d < m.stem_r + margin and d > 1e-9:
+                push += np.array([dx, dy]) / d * (m.stem_r + margin - d) * 4.0
+        return push
+
+    def shelter_spots(self) -> list[np.ndarray]:
+        """Resting points under cover: beside each mushroom stem, under each leaf."""
+        out = []
+        for m in self.mushrooms:
+            if m.cap_z < 14.0:  # only low caps hide a fly
+                ang = 0.7
+                rr = m.stem_r + 0.45 * (0.8 * m.cap_r - m.stem_r)
+                out.append(np.array([m.x + rr * math.cos(ang), m.y + rr * math.sin(ang), 0.0]))
+        for f in self.ferns:
+            out.append(np.array([f.x, f.y, 0.0]))
+        return [s for s in out if self.sheltered(s)]
+
+    def perches(self) -> list[np.ndarray]:
+        return [r.top for r in self.rocks]
+
+    def describe(self) -> dict:
+        return {
+            "radius": self.radius,
+            "rocks": [r.__dict__ for r in self.rocks],
+            "mushrooms": [m.__dict__ for m in self.mushrooms],
+            "ferns": [f.__dict__ for f in self.ferns],
+            "food": self.food,
+        }
+
+
+# ---- segment tests -----------------------------------------------------------------------
+def _seg_ellipsoid(a, b, r: Rock) -> bool:
+    """Upper half-ellipsoid of a rock (centre on the ground); ignore grazing ends."""
+    pa = ((a[0] - r.x) / r.rx, (a[1] - r.y) / r.ry, a[2] / r.h)
+    pb = ((b[0] - r.x) / r.rx, (b[1] - r.y) / r.ry, b[2] / r.h)
+    d = (pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2])
+    aa = d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+    if aa < 1e-12:
+        return False
+    bb = 2 * (pa[0] * d[0] + pa[1] * d[1] + pa[2] * d[2])
+    cc = pa[0] * pa[0] + pa[1] * pa[1] + pa[2] * pa[2] - 1.0
+    disc = bb * bb - 4 * aa * cc
+    if disc <= 0:
+        return False
+    sq = math.sqrt(disc)
+    lo, hi = max((-bb - sq) / (2 * aa), 0.02), min((-bb + sq) / (2 * aa), 0.98)
+    if lo >= hi:
+        return False
+    tm = 0.5 * (lo + hi)
+    return a[2] + tm * (b[2] - a[2]) > 0.0
+
+
+def _seg_vcyl(a, b, x, y, r, top) -> bool:
+    d = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+    fx, fy = a[0] - x, a[1] - y
+    aa = d[0] ** 2 + d[1] ** 2
+    if aa < 1e-12:
+        return False
+    t = -(fx * d[0] + fy * d[1]) / aa
+    t = min(max(t, 0.02), 0.98)
+    px, py, pz = fx + t * d[0], fy + t * d[1], a[2] + t * d[2]
+    return px * px + py * py < r * r and 0.0 <= pz <= top
+
+
+def _seg_slab(a, b, x, y, r, z0, z1) -> bool:
+    for z in (z0, 0.5 * (z0 + z1), z1):
+        dz = b[2] - a[2]
+        if abs(dz) < 1e-12:
+            continue
+        t = (z - a[2]) / dz
+        if 0.02 < t < 0.98:
+            px, py = a[0] + t * (b[0] - a[0]) - x, a[1] + t * (b[1] - a[1]) - y
+            if px * px + py * py < r * r:
+                return True
+    return False
+
+
+def _seg_leaf(a, b, f: Fern) -> bool:
+    dz = b[2] - a[2]
+    if abs(dz) < 1e-12:
+        return False
+    t = (f.z - a[2]) / dz
+    if not 0.02 < t < 0.98:
+        return False
+    px, py = a[0] + t * (b[0] - a[0]) - f.x, a[1] + t * (b[1] - a[1]) - f.y
+    c, s = math.cos(f.yaw), math.sin(f.yaw)
+    u, v = c * px + s * py, -s * px + c * py
+    return (u / f.length) ** 2 + (v / f.width) ** 2 < 1.0
+
+
+def default_arena(seed: int = 7) -> Arena:
+    """A hand-laid clearing (deterministic)."""
+    rocks = [
+        Rock(-45, 30, 14, 11, 9),
+        Rock(38, -42, 17, 13, 12),
+        Rock(62, 40, 10, 9, 7),
+        Rock(-70, -35, 12, 15, 10),
+    ]
+    mushrooms = [
+        Mushroom(-20, -55, 2.2, 9.0, 13, 3.5, glow=True),
+        Mushroom(15, 55, 2.6, 11.0, 15, 4.0, glow=True),
+        Mushroom(-62, 5, 3.0, 26.0, 22, 6.0),
+        Mushroom(75, -5, 1.8, 7.5, 10, 3.0, glow=True),
+        Mushroom(5, -20, 3.4, 34.0, 26, 7.0),
+    ]
+    ferns = [
+        Fern(-35, 70, 0.6, 16, 6, 4.5),
+        Fern(50, 75, -0.9, 14, 5, 4.0),
+        Fern(-85, 50, 1.4, 13, 5, 4.0),
+        Fern(85, -55, 0.3, 15, 6, 5.0),
+    ]
+    rng = np.random.default_rng(seed)
+    food = [(float(x), float(y)) for x, y in rng.uniform(-80, 80, (8, 2))]
+    a = Arena(rocks=rocks, mushrooms=mushrooms, ferns=ferns)
+    a.food = [f for f in food if not a.sheltered((f[0], f[1], 0.0))]
+    return a
