@@ -135,7 +135,11 @@ class Body:
             fly.add_leg_adhesion(gain=float(self.cfg.adhesion_gain))
         self.camera = fly.add_tracking_camera()
         world = FlatGroundWorld()
-        world.add_fly(fly, (0.0, 0.0, 0.7), Rotation3D("quat", (1, 0, 0, 0)))
+        spawn_pos, spawn_quat = (0.0, 0.0, 0.7), (1.0, 0.0, 0.0, 0.0)
+        if arena is not None:
+            arena.add_surfaces(world)  # before the fly, so FlyGym pairs the fly with them
+            spawn_pos, spawn_quat = arena.spawn_pos, arena.spawn_quat
+        world.add_fly(fly, spawn_pos, Rotation3D("quat", spawn_quat))
         self.arena = arena
         if arena is not None:
             arena.decorate(world.mjcf_root)
@@ -228,6 +232,13 @@ class Body:
         state). Motor onsets are set on the returned object as they become known."""
         return LiveTrial(self, t0_ms, window or WindowConfig())
 
+    def on_substrate(self) -> bool:
+        """Is the fly touching the ground (legs, FlyGym's contact sensors) or, in an arena with
+        surfaces, any substrate (floor, perch, slope; any fly geom)?"""
+        if self.arena is not None and self.arena.has_surfaces:
+            return self.arena.touching(self.sim.mj_data, self.arena.substrate_geoms)
+        return bool(np.any(self.sim.get_ground_contact_info(self.fly.name)[0] > 0))
+
 
 class LiveTrial:
     """One trial of the body, advanced step by step (shared by `Body.run` and the closed loop,
@@ -238,6 +249,8 @@ class LiveTrial:
         self.b, self.w, self.t0, self.k = body, w, t0_ms, 0
         self.leg_on: dict[str, float] = {}
         self.on_step = None  # optional callback(t_ms, mj_data) before each physics step
+        self.obstacle_ms = None  # first contact with an arena obstacle (e.g. a ceiling)
+        self.adhesion_released_ms = None
         self.dlm_on: float | None = None
         self.dlm_off: float = math.inf
         sim, data = body.sim, body.sim.mj_data
@@ -286,6 +299,7 @@ class LiveTrial:
             if self.adhesive and self.leg_on and t >= min(self.leg_on.values()):
                 sim.set_leg_adhesion_states(b.fly.name, np.zeros(6))  # released at TTM onset
                 self.adhesive = False
+                self.adhesion_released_ms = t
             if self.on_step is not None:
                 self.on_step(t, data)  # e.g. move mocap threats to their position at t
             fz = (
@@ -306,8 +320,15 @@ class LiveTrial:
                 com = data.subtree_com[b.thorax_id]  # whole-fly centre of mass
                 for a, v in zip(("com_x", "com_y", "com_z"), com, strict=True):
                     self.traj[a].append(float(v))
-            contact = sim.get_ground_contact_info(b.fly.name)[0]
-            off = bool(np.all(contact == 0)) and pos[2] > self.z_stand + w.liftoff_clear_mm
+            on = b.on_substrate()
+            off = (not on) and pos[2] > self.z_stand + w.liftoff_clear_mm
+            if (
+                self.obstacle_ms is None
+                and b.arena is not None
+                and b.arena.obstacle_geoms
+                and b.arena.touching(data, b.arena.obstacle_geoms)
+            ):
+                self.obstacle_ms = t
             if self.takeoff_k is None:
                 self.airborne_run = self.airborne_run + 1 if off else 0
                 if self.airborne_run >= self.need_run:
@@ -320,14 +341,14 @@ class LiveTrial:
             else:
                 if len(self.ang_hist) < int(10 / b.dt_ms):
                     self.ang_hist.append(np.linalg.norm(data.cvel[b.thorax_id][:3]))
-                if np.any(contact > 0) and t - (self.t0 + self.takeoff_k * b.dt_ms) > 2.0:
+                if on and t - (self.t0 + self.takeoff_k * b.dt_ms) > 2.0:
                     self.relanded = True
             self.prev_pos = pos
             self.k += 1
 
     def finish(self, cmd: MotorCommands, res: TakeoffResult) -> TakeoffResult:
         b, c = self.b, self.b.cfg
-        sim, traj = b.sim, self.traj
+        traj = self.traj
         leg_on, dlm_on, dlm_off, t0 = self.leg_on, self.dlm_on, self.dlm_off, self.t0
         jump_on = min(leg_on.values()) if leg_on else None
         res.jump_onset_ms, res.dlm_onset_ms = jump_on, dlm_on
@@ -337,7 +358,7 @@ class LiveTrial:
         res.dlm_on_at_end = bool(
             dlm_on is not None and dlm_on <= t_end < dlm_off and c.dlm_force_bw > 0
         )
-        res.grounded_at_end = bool(np.any(sim.get_ground_contact_info(b.fly.name)[0] > 0))
+        res.grounded_at_end = b.on_substrate()
         res.head_xyz_standing = tuple(float(v) for v in self.head0)
         if self.dz_head_at is not None:
             res.head_rise_at_takeoff_mm = self.dz_head_at - self.dz_head_stand

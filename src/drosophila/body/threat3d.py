@@ -127,6 +127,9 @@ class Trial3D:
     theta: np.ndarray = field(repr=False)  # live theta at each brain step (1 per 0.1 ms)
     standing_drift_mm: float = 0.0  # max eye displacement before the first motor command
     recorded: object = field(repr=False, default=None)
+    obstacle_ms: float | None = None  # first contact with an arena obstacle (ceiling)
+    adhesion_released_ms: float | None = None
+    eye0: tuple = ()  # standing eye
 
 
 def _fly_geoms(model, threat_body: int) -> np.ndarray:
@@ -147,6 +150,7 @@ def run_trial_3d(
     playback: float = 0.05,
     stop_when_decided: bool = True,
     stop_tail_ms: tuple[float, float] = (20.0, 1.0),
+    rolling: bool = False,
 ) -> Trial3D:
     """One continuous closed-loop trial from t = 0 (brain and body), sphere threat.
 
@@ -159,6 +163,8 @@ def run_trial_3d(
     grounded or flying straight under the DLM force (relative motion linear, so the distance
     only grows). Otherwise it runs to the cap; the outcome is the same either way.
     stop_tail_ms: (after a hit, after a clear escape) how long to keep running once decided.
+    rolling: aim the centre at (eye x, eye y, r) instead of the eye: a sphere rolling on a
+    flat floor at z = 0 (3D phase 2).
     """
     import mujoco as mj
 
@@ -193,6 +199,8 @@ def run_trial_3d(
     if record:  # finer video timing than the takeoff runs
         live.rec = body.sim.set_trajectory_recorder(playback_speed=playback, output_fps=30)
     aim = tuple(float(x) for x in live.head_xyz())
+    if rolling:
+        aim = (aim[0], aim[1], float(path_kw["r_mm"]))
     path = SpherePath(aim=aim, **path_kw)
     brain_end = path.stop_ms + tail_ms
     t_end = max(brain_end, path.t_c + (path.r_mm + 15.0) / path.v)
@@ -335,4 +343,7 @@ def run_trial_3d(
         theta,
         drift,
         res_body.recorded,
+        live.obstacle_ms,
+        live.adhesion_released_ms,
+        tuple(float(x) for x in eye0),
     )

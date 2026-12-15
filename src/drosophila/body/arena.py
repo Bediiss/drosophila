@@ -1,9 +1,10 @@
 """3D arena decorations for the body (3D phase 1): visible threats and cameras.
 
-Everything here is visual or kinematic: threats are mocap spheres with collisions switched off
-(contype = conaffinity = 0) and no mass, so they never touch the fly and the physics is the same
-as without them. Contact and clearance are computed geometrically (`body.threat3d`).
-Phase 2 adds static obstacles, slopes and more cameras through the same `ArenaConfig`.
+Threats are mocap spheres with collisions switched off (contype = conaffinity = 0): they never
+touch the fly, and the physics is the same as without them (the body's weight is the fly's own).
+Contact and clearance are computed geometrically (`body.threat3d`).
+Phase 2: static boxes that do collide with the fly ("substrate": perches, slopes, which the fly
+stands on; "obstacle": a ceiling), a spawn pose, and more cameras (scenes in `body.scenes`).
 """
 
 from __future__ import annotations
@@ -24,18 +25,32 @@ class SphereThreat:
 
 
 @dataclass(frozen=True)
+class Box:
+    """A static box that collides with the fly (contact pairs like the ground's)."""
+
+    name: str
+    pos: tuple[float, float, float]
+    half_size: tuple[float, float, float]
+    quat: tuple[float, float, float, float] = (1.0, 0.0, 0.0, 0.0)
+    role: str = "substrate"  # "substrate" (stood on, landed on) or "obstacle"
+    rgba: tuple[float, float, float, float] = (0.55, 0.45, 0.35, 1.0)
+
+
+@dataclass(frozen=True)
 class FixedCamera:
-    """A world-fixed camera at `pos` looking at `lookat` (mm), z up."""
+    """A world-fixed camera at `pos` looking at `lookat` (mm). `up` is the world direction that
+    should point up in the image (z by default; give another one for a top-down view)."""
 
     name: str
     pos: tuple[float, float, float]
     lookat: tuple[float, float, float]
     fovy: float = 45.0
+    up: tuple[float, float, float] = (0.0, 0.0, 1.0)
 
     def xyaxes(self) -> tuple[float, ...]:
         f = np.asarray(self.lookat, float) - np.asarray(self.pos, float)
         f /= np.linalg.norm(f)
-        x = np.cross(f, (0.0, 0.0, 1.0))
+        x = np.cross(f, np.asarray(self.up, float))
         x /= np.linalg.norm(x)
         y = np.cross(x, f)
         return tuple(float(v) for v in (*x, *y))
@@ -45,7 +60,30 @@ class FixedCamera:
 class ArenaConfig:
     threats: list[SphereThreat] = field(default_factory=list)
     cameras: list[FixedCamera] = field(default_factory=list)
+    boxes: list[Box] = field(default_factory=list)
+    spawn_pos: tuple[float, float, float] = (0.0, 0.0, 0.7)  # FlyGym's flat-ground default
+    spawn_quat: tuple[float, float, float, float] = (1.0, 0.0, 0.0, 0.0)
     _mocap: dict[str, int] = field(default_factory=dict, repr=False)
+    substrate_geoms: set = field(default_factory=set, repr=False)
+    obstacle_geoms: set = field(default_factory=set, repr=False)
+
+    def add_surfaces(self, world) -> None:
+        """Add the boxes to a FlyGym world *before* the fly is attached: FlyGym then creates
+        fly-box contact pairs, as for the ground plane."""
+        import mujoco as mj
+
+        for bx in self.boxes:
+            g = world.mjcf_root.worldbody.add_geom(
+                name=bx.name,
+                type=mj.mjtGeom.mjGEOM_BOX,
+                size=list(bx.half_size),
+                pos=list(bx.pos),
+                quat=list(bx.quat),
+                rgba=list(bx.rgba),
+                contype=0,
+                conaffinity=0,
+            )
+            world.ground_geoms.append(g)
 
     def decorate(self, spec) -> None:
         """Add threats and cameras to the world's MjSpec (before compiling)."""
@@ -76,6 +114,30 @@ class ArenaConfig:
         for th in self.threats:
             bid = mj.mj_name2id(model, mj.mjtObj.mjOBJ_BODY, th.name)
             self._mocap[th.name] = int(model.body_mocapid[bid])
+        floor = mj.mj_name2id(model, mj.mjtObj.mjOBJ_GEOM, "ground_plane")
+        self.substrate_geoms = {floor} | {
+            mj.mj_name2id(model, mj.mjtObj.mjOBJ_GEOM, b.name)
+            for b in self.boxes
+            if b.role == "substrate"
+        }
+        self.obstacle_geoms = {
+            mj.mj_name2id(model, mj.mjtObj.mjOBJ_GEOM, b.name)
+            for b in self.boxes
+            if b.role == "obstacle"
+        }
+
+    @property
+    def has_surfaces(self) -> bool:
+        return bool(self.boxes)
+
+    def touching(self, data, geoms: set) -> bool:
+        """Is any contact active with one of these geoms? (All contacts in the model are
+        fly-vs-world pairs, so this is "the fly touches them".)"""
+        n = data.ncon
+        if n == 0:
+            return False
+        g = data.contact.geom[:n]
+        return bool(np.isin(g, list(geoms)).any())
 
     def place(self, data, name: str, xyz) -> None:
         data.mocap_pos[self._mocap[name]] = xyz
