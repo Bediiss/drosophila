@@ -104,4 +104,5 @@ def test_live_theta_geometry():
     assert theta_live_deg((0, 3, 0), (0, 0, 0), 10.0, 5.0) == theta_live_deg(
         (0, 0, -3), (0, 0, 0), 10.0, 5.0
     )  # symmetric about the axis
-    assert theta_live_deg((11, 0, 0), (0, 0, 0), 10.0, 5.0) == 180.0  # object passed the eye
+    assert theta_live_deg((11, 0, 0), (0, 0, 0), 10.0, 5.0) == 180.0  # disc reaches the eye: hit
+    assert theta_live_deg((11, 0, 6), (0, 0, 0), 10.0, 5.0) == 0.0  # went past beside the eye

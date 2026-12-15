@@ -14,7 +14,9 @@ at 90 deg (theta is clipped, so dtheta/dt stops when the cap is reached, as in t
 Live theta: the disc (radius r, centre on the approach axis, facing the fly) seen from the eye at
 axial distance d in front of the disc and radial offset rho from the axis. We use its angular
 extent along the meridian through the eye, atan2(r + rho, d) - atan2(rho - r, d): on the axis
-this is the open-loop 2 atan(r / d) = 2 atan(r/v / t). Before the loom onset there is no object.
+this is the open-loop 2 atan(r / d) = 2 atan(r/v / t). Before the loom onset there is no object;
+once the face reaches the eye's plane, theta is 180 deg if the eye is inside the disc's cylinder
+(hit) and 0 if the disc went past.
 """
 
 from __future__ import annotations
@@ -53,9 +55,9 @@ def theta_live_deg(eye_xyz, axis_point, x_front: float, r_mm: float) -> float:
     """Angular size (deg) of the disc whose face is at x = x_front (approaching along -x, axis
     through axis_point parallel to x), seen from eye_xyz."""
     d = x_front - float(eye_xyz[0])
-    if d <= 0:
-        return 180.0
     rho = math.hypot(float(eye_xyz[1]) - axis_point[1], float(eye_xyz[2]) - axis_point[2])
+    if d <= 0:  # the disc's face has reached the eye's plane: hit (fills the view) or passed by
+        return 180.0 if rho < r_mm else 0.0
     return math.degrees(math.atan2(r_mm + rho, d) - math.atan2(rho - r_mm, d))
 
 
