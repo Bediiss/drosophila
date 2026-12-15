@@ -4,7 +4,7 @@ version = "0.0.1"
 description = "A connectome-powered virtual fly built on the Janelia MaleCNS v1.0 connectome."
 readme = "README.md"
 license = "Apache-2.0"
-requires-python = ">=3.11,<3.12"
+requires-python = ">=3.12,<3.13"  # 3.12 for FlyGym 2.x (M4, ADR 0009)
 dependencies = [
     "matplotlib>=3.11.2",
     "neuprint-python",
@@ -22,12 +22,14 @@ dev = [
 # Brian2 runs Shiu et al.'s original model as the M1 reference. Not installed by default or
 # in CI: uv sync --group reference
 reference = [
-    # 2.9.x is the last Brian2 for Python 3.11 (2.10 needs 3.12). It calls ndarray.ptp,
-    # which NumPy 2.4 removed, hence the cap. uv locks all groups together, so the cap
-    # also applies to the main environment.
-    "brian2>=2.9,<2.10",
-    "numpy<2.4",
+    # Python 3.12 since M4 (ADR 0009): Brian2 2.10+ (2.9.x was the last for 3.11). The
+    # equivalence test (tests/test_brian2_equivalence.py) re-checks M1 on whatever is locked.
+    "brian2>=2.10",
     "joblib",  # Shiu's model.py runs trials in parallel with joblib
+]
+# FlyGym body for M4 (ADR 0009). Not installed by default or in CI: uv sync --group body
+body = [
+    "flygym==2.1.1",
 ]
 
 # CPU-only PyTorch on every platform (the default Linux wheel bundles CUDA, ~2 GB).
@@ -48,7 +50,7 @@ packages = ["src/drosophila"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py312"
 extend-exclude = ["*.md"]  # don't reformat code blocks in docs
 
 [tool.ruff.lint]

@@ -1136,9 +1136,36 @@ Owner approved finishing M3 without re-simulation. Commits `c3c5034` (runner), `
   counts, tested); metrics and plots; write-up comparing to the papers.
 - **Parked limitations are unchanged** (see "M2 frozen baseline").
 
+### M4 step 0: Python 3.12 + FlyGym (2026-12-15)
+
+Owner approved step 0 (and, ahead of time, a resumable `LIFNetwork.step` in step 3). ADR 0009.
+
+- **Python 3.12.11.** The core library versions are unchanged. 119 tests pass, and the M1 Brian2
+  equivalence test passes with Brian2 2.10.1. The M3 smoke run is bit-identical to 3.11.
+- **FlyGym 2.1.1 / MuJoCo 3.16.0 work natively on Windows** (no WSL2).
+  - Physics 0.69× real time (dt 0.1 ms, 66 actuated leg DoFs).
+  - Offscreen rendering 21 ms per frame from recorded trajectories.
+  - `scripts/m4_step0_benchmark.py`.
+- **Unilateral vs bilateral TTMn** in M3's full run (`data/runs/m3/m3_full_20261215`):
+
+  | Condition | Responding trials | TTMn left only | right only | both |
+  |---|---|---|---|---|
+  | Control (E1) | 335 | 160 | 148 | **27 (8%)** |
+  | LC4 silenced | 15 | 6 | 9 | 0 |
+  | LPLC2 silenced | 16 | 8 | 8 | 0 |
+  | GF silenced | 114 (GF spikes) | – | – | 0 TTMn |
+
+  - **The TTMn side always matches the GF side.** GF → TTMn is ipsilateral, and each GF has
+    its own independent 0.9 mV noise (ADR 0007), so usually only one GF crosses threshold.
+  - **Bilateral control trials are not simultaneous:** median 7.4 ms between sides (p90 36 ms,
+    max 131 ms).
+  - Bilateral share by r/v 8 / 14 / 40 / 70 / 140: 0.05 / 0.13 / 0.10 / 0.03 / 0.00.
+  - **This needs an owner decision for ADR 0010** (unilateral TTMn → one-leg push, or coupled
+    bilateral extension) before M4 step 1.
+
 ## In progress
 
-Nothing is half-written; every change is committed. **M3 is complete** (2026-12-15). Next: propose the M4 plan (closed loop with the FlyGym body) for owner approval.
+Nothing is half-written; every change is committed. M4 step 0 is done (Python 3.12, FlyGym on Windows; ADR 0009). Waiting for the owner: the unilateral-TTMn decision for ADR 0010, then step 1.
 
 ## Decisions made
 
