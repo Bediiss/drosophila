@@ -78,3 +78,30 @@ def test_landed_fly_is_caught_where_it_rests():
     )
     assert s["contact_extrapolated"] and not s["escaped"]
     assert s["contact_ms"] == pytest.approx(20.0 + 3.0 / 0.0625, abs=1.0)
+
+
+def test_live_theta_on_axis_is_the_open_loop_loom():
+    import math
+
+    from drosophila.body.closed_loop import theta_live_deg
+    from drosophila.sim.stimulus import Loom
+
+    lm = Loom(rv_ms=40.0, onset_ms=0.0)
+    r, v = 5.0, 5.0 / 40.0  # mm, mm/ms
+    for t in (10.0, 200.0, 400.0):
+        d = v * (lm.collision_ms - t)
+        assert math.isclose(
+            theta_live_deg((0, 0, 0), (0, 0, 0), d, r), float(lm.theta(t)), rel_tol=1e-12
+        )
+
+
+def test_live_theta_geometry():
+    from drosophila.body.closed_loop import theta_live_deg
+
+    on = theta_live_deg((0, 0, 0), (0, 0, 0), 10.0, 5.0)
+    assert theta_live_deg((-2, 0, 0), (0, 0, 0), 10.0, 5.0) < on  # backing away: smaller
+    assert theta_live_deg((0, 0, 3), (0, 0, 0), 10.0, 5.0) < on  # off axis: smaller
+    assert theta_live_deg((0, 3, 0), (0, 0, 0), 10.0, 5.0) == theta_live_deg(
+        (0, 0, -3), (0, 0, 0), 10.0, 5.0
+    )  # symmetric about the axis
+    assert theta_live_deg((11, 0, 0), (0, 0, 0), 10.0, 5.0) == 180.0  # object passed the eye

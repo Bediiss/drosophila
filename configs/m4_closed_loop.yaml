@@ -1,0 +1,18 @@
+# M4 step 3: closed loop, frozen brain + FlyGym body stepped together (owner approval 2026-12-15).
+# Usage: uv run python scripts/m4_closed_loop.py configs/m4_closed_loop.yaml [--workers N]
+# Read-only on the model: brain from configs/m2_baseline.yaml, coupling from configs/m4_body.yaml
+# (coupled mapping, ADR 0010), object geometry as configs/m4_suite.yaml (ADR 0011).
+baseline_config: configs/m2_baseline.yaml
+body_config: configs/m4_body.yaml
+seed: 20261216               # base seed; each trial's seed is derived from (seed, r/v, trial)
+onset_ms: 400                # as M3
+tail_ms: 300
+rv_ms: [8, 14, 40, 70, 140]
+trials: 10                   # per r/v
+object:
+  r_mm: 5.0
+  r_mm_sensitivity: [2.5, 10.0]
+  clearance_margin_mm: 0.5
+open_loop_reference:         # step 2 run (coupled, control): P(takeoff) and timing to compare with
+  m4_run: data/runs/m4/m4_open_loop_20261215b
+output_root: data/runs/m4
