@@ -1326,9 +1326,33 @@ Write-up: `docs/m4_writeup.md`. Figures are in `docs/figures/m4/` and clips in
 - **M4 is closed.** In this setup the loop can't change the takeoff decision (it comes before
   any visual feedback), only what happens after the jump.
 
+### 3D phase 1: flat-arena predator approaches (2026-12-15)
+
+The owner froze brain changes (`load_baseline()`, `lif.py`, M2/M3) and asked for 3D environment
+simulations in two phases. Phase 1 is done; phase 2 (obstacles, slopes and perches, more
+cameras) waits for the owner's review. Write-up `docs/threat3d_phase1.md`, ADR 0013, G16. Run
+`data/runs/3d/phase1_20261215` (git `772a903`): 384 trials in 311 s on 8 workers.
+
+- **1A (the gate):** passed.
+  - Tarsal adhesion (gain 10, released at TTM onset) stops the creep: 936 µm → 0.0 µm over
+    2.2 s.
+  - The jump stays within tolerance: 4.89–4.99 ms, 418 mm/s, independent of standing time.
+  - Physics RTF about 1.2.
+- **The body now runs continuously from t = 0** with a visible mocap sphere. The encoder sees
+  the exact sphere projection, 2 arcsin(r/D), capped at 90°, and contact is the exact
+  sphere-to-geom distance.
+- **Bug fixed:** `Body.weight` summed the world's mass, and MuJoCo gives the mocap sphere about
+  1 µg (+0.1% DLM force). It now uses the fly's own mass; the plain model's value is unchanged.
+- **1B:**
+  - P(escape) is 0–0.12 in every size × speed cell; P(takeoff) is 0.38 / 0.42 / 0.21 / 0.04.
+  - The GF fires near θ = 90° (median 74–94°), and a sphere reaches the eye only 0.41 r/v later.
+  - All 22 escapes took off at least 9.8 ms before contact.
+  - Dives are worse: the fly's up-and-back jump goes into the dive path.
+  - Five clips in `docs/media/3d/`.
+
 ## In progress
 
-Nothing is half-written; every change is committed. **M4 is complete** (`docs/m4_writeup.md`). Waiting for the owner to choose the next milestone.
+Nothing is half-written; every change is committed. **3D phase 1 is done** (`docs/threat3d_phase1.md`). Waiting for the owner's review before phase 2 (obstacles, slopes/perches, multi-camera).
 
 ## Decisions made
 
@@ -1418,3 +1442,5 @@ for owner approval before writing M4 code.
 owner picks the next milestone.** Candidates named so far: simulator speedup, GF–GCI bilateral
 coupling, long-mode/post-stop dynamics (which first needs the standing creep fixed). Propose a
 plan and wait for approval before writing code.
+
+**2026-12-15: 3D phase 1 is done** (see "3D phase 1"). **Next step: owner review, then phase 2** (static obstacles, slopes/perches, multi-camera showcases) through `body/arena.py`.

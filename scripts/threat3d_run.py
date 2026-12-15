@@ -234,7 +234,8 @@ def figures(t: pd.DataFrame, out: Path) -> list[str]:
         ax.set_xticks(range(len(rvs)), [f"{v:g}" for v in rvs])
         ax.set_yticks(range(len(rs)), [f"{v:g}" for v in rs])
         ax.set_xlabel("r/v (ms)")
-        ax.set_ylabel("sphere radius r (mm)")
+        if ax is axes[0]:
+            ax.set_ylabel("sphere radius r (mm)")
         ax.set_title(f"{title}, level frontal approach", fontsize=10)
     fig.colorbar(im, ax=axes[:2], shrink=0.8, label="probability")
     ax = axes[2]
