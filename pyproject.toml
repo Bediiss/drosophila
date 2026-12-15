@@ -31,6 +31,12 @@ reference = [
 body = [
     "flygym==2.1.1",
 ]
+# Real-time sandbox (src/drosophila/world, web/): numba brain + WebSocket server. Both were
+# already locked (pulled in by other packages); declared here: uv run --group world ...
+world = [
+    "numba>=0.68",
+    "websockets>=14",
+]
 
 # CPU-only PyTorch on every platform (the default Linux wheel bundles CUDA, ~2 GB).
 [[tool.uv.index]]

@@ -203,6 +203,10 @@ reference = [
     { name = "brian2" },
     { name = "joblib" },
 ]
+world = [
+    { name = "numba" },
+    { name = "websockets" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -223,6 +227,10 @@ dev = [
 reference = [
     { name = "brian2", specifier = ">=2.10" },
     { name = "joblib" },
+]
+world = [
+    { name = "numba", specifier = ">=0.68" },
+    { name = "websockets", specifier = ">=14" },
 ]
 
 [[package]]
