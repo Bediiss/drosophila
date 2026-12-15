@@ -24,6 +24,11 @@ from drosophila.sim.stimulus import Loom  # noqa: E402
 BLUE, GREY, RED, ORANGE, GREEN = "#2a6fdb", "#333333", "#d1495b", "#edae49", "#3d9970"
 
 
+def _yerr(d):
+    """Error-bar lengths from CI bounds, clipped at 0 (rounding can put P a hair outside)."""
+    return [(d.p_gf - d.ci_lo).clip(lower=0), (d.ci_hi - d.p_gf).clip(lower=0)]
+
+
 def _slope(rvs, ps):
     return float(np.polyfit(np.log10(rvs), 100 * np.asarray(ps), 1)[0])
 
@@ -238,7 +243,7 @@ def _figures(fig_dir, e1, peaks, traces, e3, lat, trials):
     ax.errorbar(
         r.rv_ms,
         r.p_gf,
-        yerr=[r.p_gf - r.ci_lo, r.ci_hi - r.p_gf],
+        yerr=_yerr(r),
         fmt="o-",
         color=BLUE,
         capsize=3,
@@ -293,7 +298,7 @@ def _figures(fig_dir, e1, peaks, traces, e3, lat, trials):
             ax.errorbar(
                 x.rv_ms,
                 x.p_gf,
-                yerr=[x.p_gf - x.ci_lo, x.ci_hi - x.p_gf],
+                yerr=_yerr(x),
                 fmt="o-",
                 color=col,
                 capsize=2,
