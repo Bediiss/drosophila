@@ -41,6 +41,7 @@ analysis:
   bootstrap: {reps: 2000, seed: 7}
   von_reyn_2014_short_mode: {8: 0.368, 14: 0.241, 40: 0.210, 70: 0.178, 140: 0.085}
   m2_frozen_reference:         # 300-trial frozen M2 numbers (STATUS, "M2 frozen baseline")
+    n_trials: 300
     p_gf: {8: 0.293, 14: 0.337, 40: 0.227, 70: 0.120, 140: 0.123}
     ci95: {8: [0.245, 0.347], 14: [0.286, 0.392], 40: [0.183, 0.277], 70: [0.088, 0.162], 140: [0.091, 0.165]}
 

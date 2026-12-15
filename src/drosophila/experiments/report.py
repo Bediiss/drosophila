@@ -15,6 +15,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
+from scipy.stats import chi2, norm  # noqa: E402
 
 from drosophila.connectome.cache import REPO_ROOT  # noqa: E402
 from drosophila.experiments.metrics import binomial_ci95, size_threshold_fit  # noqa: E402
@@ -80,7 +81,13 @@ def _e1(trials, vm, a, rng):
             flo, fhi = ref_ci[float(rv)]
             row["m2_frozen_p"] = f
             row["m2_frozen_ci"] = [flo, fhi]
-            row["agrees_with_m2"] = bool(flo <= p <= fhi or lo <= f <= hi)
+            # two-proportion z test against the frozen run (owner rule, 2026-12-15)
+            n_ref = int((ref or {}).get("n_trials", 300))
+            pool = (p * n + f * n_ref) / (n + n_ref)
+            se = np.sqrt(pool * (1 - pool) * (1 / n + 1 / n_ref))
+            z = (p - f) / se if se > 0 else 0.0
+            row["m2_z"] = float(z)
+            row["m2_p_value"] = float(2 * norm.sf(abs(z)))
         rows.append(row)
     rvs = [r["rv_ms"] for r in rows]
     ps = [r["p_gf"] for r in rows]
@@ -112,7 +119,24 @@ def _e1(trials, vm, a, rng):
         }
     except ValueError:
         out["size_threshold"] = None
-    out["all_agree_with_m2"] = all(r.get("agrees_with_m2", True) for r in rows)
+    tested = [r for r in rows if "m2_z" in r]
+    if tested:
+        k = len(tested)
+        for r in tested:
+            r["m2_p_bonferroni"] = min(1.0, r["m2_p_value"] * k)
+        chi2_stat = float(sum(r["m2_z"] ** 2 for r in tested))
+        chi2_p = float(chi2.sf(chi2_stat, k))
+        flag = chi2_p < 0.05 or any(r["m2_p_bonferroni"] < 0.01 for r in tested)
+        out["m2_agreement"] = {
+            "rule": "flag if overall chi2 (sum of z^2, df = speeds) p < 0.05 or any speed's "
+            "Bonferroni-corrected two-proportion p < 0.01",
+            "chi2": chi2_stat,
+            "df": k,
+            "chi2_p": chi2_p,
+            "flag": bool(flag),
+        }
+    else:
+        out["m2_agreement"] = None
     return out, peaks
 
 
@@ -351,6 +375,16 @@ def _figures(fig_dir, e1, peaks, traces, e3, lat, trials):
     plt.close(fig)
 
 
+def _agreement_line(ag):
+    if not ag:
+        return "no frozen reference."
+    verdict = "**FLAGGED: differs from frozen M2**" if ag["flag"] else "agrees (not flagged)"
+    return (
+        f"{verdict}. Overall χ² {ag['chi2']:.2f}, {ag['df']} df, p {ag['chi2_p']:.2f}; rule: "
+        "flag if χ² p < 0.05 or any speed's Bonferroni-corrected p < 0.01."
+    )
+
+
 def _fmt(x, nd=2):
     return "–" if x is None or (isinstance(x, float) and np.isnan(x)) else f"{x:.{nd}f}"
 
@@ -374,7 +408,8 @@ def _report_md(m, man):
     ]
     for r in e1["per_rv"]:
         fz = (
-            f"{r['m2_frozen_p']:.2f} {'✓' if r['agrees_with_m2'] else '✗'}"
+            f"{r['m2_frozen_p']:.2f} (z {r['m2_z']:+.2f}, p {r['m2_p_value']:.2f}, "
+            f"Bonferroni {r['m2_p_bonferroni']:.2f})"
             if "m2_frozen_p" in r
             else "–"
         )
@@ -399,8 +434,7 @@ def _report_md(m, man):
             if st
             else "not enough responses."
         ),
-        f"- **Agreement with the frozen M2 numbers:** "
-        f"{'all speeds agree' if e1['all_agree_with_m2'] else '**DISAGREES at ≥ 1 speed**'}.",
+        "- **Agreement with the frozen M2 numbers:** " + _agreement_line(e1["m2_agreement"]),
         "",
         "![P(GF)](figures/p_gf_vs_rv.png)",
         "",
