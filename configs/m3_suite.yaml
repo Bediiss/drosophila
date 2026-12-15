@@ -1,0 +1,47 @@
+# M3 experiment suite on the frozen M2 baseline (owner approval 2026-12-15).
+# Usage: uv run python scripts/m3_run.py configs/m3_suite.yaml [--smoke] [--workers N]
+# Read-only on the model: everything comes from configs/m2_baseline.yaml via load_baseline().
+baseline_config: configs/m2_baseline.yaml
+seed: 20261215                 # base seed; each job's seed is derived from its identity
+chunk_trials: 150              # trials per job (keeps batches large; balances workers)
+onset_ms: 400                  # as the frozen baseline conventions
+tail_ms: 300
+
+experiments:
+  E1_control:                  # loom sweep, GF spikes allowed
+    rv_ms: [8, 14, 40, 70, 140]
+    trials: 300
+  E1_peak:                     # noise-free, GF spikes blocked: voltage peak times for E1 clustering
+    rv_ms: [8, 14, 40, 70, 140]
+    trials: 20
+  E2_voltage:                  # GF spikes blocked, noise-free: trial-mean Vm vs von Reyn 2017
+    rv_ms: [10, 20, 40, 80]
+    trials: 100
+  E3_silencing:
+    conditions: {silence_LC4: [LC4], silence_LPLC2: [LPLC2], silence_GF: [DNp01]}
+    rv_ms: [8, 14, 40, 70, 140]
+    trials: 100
+  E4_rest:                     # no stimulus, GF noise on
+    duration_ms: 1000
+    trials: 50
+
+smoke:                         # fast preset (--smoke): minutes -> seconds
+  chunk_trials: 10
+  experiments:
+    E1_control: {rv_ms: [8, 40], trials: 10}
+    E1_peak: {rv_ms: [8, 40], trials: 5}
+    E2_voltage: {rv_ms: [10], trials: 10}
+    E3_silencing: {conditions: {silence_LC4: [LC4]}, rv_ms: [8], trials: 10}
+    E4_rest: {duration_ms: 200, trials: 5}
+
+analysis:
+  follow_window_ms: {TTMn: 0.5, PSI: 0.5, DLMn: 20.0}
+  peak_window_ms: {fast: 50, slow: 100, slow_from_rv_ms: 70}   # clustering window around the peak
+  post_stop_window_ms: [50, 150]                               # E2 parked limitation (vR -0.63 mV)
+  bootstrap: {reps: 2000, seed: 7}
+  von_reyn_2014_short_mode: {8: 0.368, 14: 0.241, 40: 0.210, 70: 0.178, 140: 0.085}
+  m2_frozen_reference:         # 300-trial frozen M2 numbers (STATUS, "M2 frozen baseline")
+    p_gf: {8: 0.293, 14: 0.337, 40: 0.227, 70: 0.120, 140: 0.123}
+    ci95: {8: [0.245, 0.347], 14: [0.286, 0.392], 40: [0.183, 0.277], 70: [0.088, 0.162], 140: [0.091, 0.165]}
+
+output_root: data/runs/m3
