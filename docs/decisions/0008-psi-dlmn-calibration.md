@@ -1,6 +1,6 @@
 # ADR 0008: Calibrate PSI → DLMn as a fixed per-connection weight
 
-Date: 2026-12-15. Status: accepted (owner approved the approach; weight choice in STATUS).
+Date: 2026-12-15. Status: accepted; **frozen at W = 300 mV** (owner, 2026-12-15).
 
 ## Context
 
@@ -40,6 +40,20 @@ readout check (`scripts/m2_gf_confirm.py`) gave 0 DLMn spikes in every condition
   - DLMn follow 100%; GF → TTMn and GF → PSI follow 100% (same-side pairs);
   - at rest (no loom, GF noise on, 50 × 1 s): 0 GF, PSI, TTMn and DLMn spikes;
   - GF silenced (looms): 0 PSI, TTMn and DLMn spikes.
+
+## Frozen value: W = 300 mV (owner, 2026-12-15)
+
+At 50 mV the PSI-evoked PSP (about 7.9 mV peak) sits just above the 7.0 mV threshold, and the
+7.2 ms GF → DLMn latency is too slow for M4 takeoff timing. At 300 mV following stays exactly
+1:1 with no bursting. Verification at 300 mV (`configs/m2_psi_dlmn_300.yaml`):
+- 100% DLMn follow, one DLMn spike per PSI spike;
+- PSI → DLMn latency 2.3 ms; GF → DLMn latency 2.4 ms median (the 1.7 ms minimum is timed
+  against the other GF's spike);
+- GF → TTMn and GF → PSI follow 100%;
+- 0 GF, PSI, TTMn and DLMn spikes at rest (50 × 1 s), and 0 PSI/TTMn/DLMn spikes with the GF
+  silenced.
+
+The smallest-weight rule (50 mV) is kept above as the calibration record.
 
 ## Consequences
 

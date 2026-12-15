@@ -266,6 +266,31 @@ Sources added:
 - LC12/LC15 object-motion descriptions: UC eScholarship item 0z859782 (authors not readable).
   **Unverified** (secondary model summary of section titles).
 
+## M2 final results, frozen baseline (2026-12-15)
+
+Model: `configs/m2_baseline.yaml` (see STATUS, "M2 frozen baseline"). Earlier M2 rows below are
+kept as history.
+
+| Target | Source | Value | Model (frozen) | Met? |
+|---|---|---|---|---|
+| GF spike probability vs loom speed | vR 2014 Fig. 1f | 0.37 / 0.24 / 0.21 / 0.18 / 0.09 at r/v 8 / 14 / 40 / 70 / 140 | 0.29 / 0.34 / 0.23 / 0.12 / 0.12 (300 trials) | **trend yes; r/v 8 vs 14 no** |
+| Speed trend (slope of short-mode % on log r/v) | vR 2014 Fig. 1f (refit) | −19.3%/decade | −17.7, 95% CI [−22.2, −13.4] | **yes** |
+| Constant angular-size threshold | vR 2014 | about 40° | about 39° (offline fit, R² 0.69) | **yes (approx.)** |
+| Silence LC4 → less GF response, mostly fast looms | vR 2017, Ache 2019 | direction | P 0.00–0.08 (control 0.12–0.46 at 100 trials) | **yes** |
+| Silence LPLC2 → GF response mostly lost | Ache 2019 | direction | P 0.00–0.03 | **yes** |
+| Silence GF → no GF-driven output | vR 2014 | no TTMn/DLM | 0 TTMn, PSI, DLMn spikes | **yes** |
+| TTMn / DLM follow GF spikes | Tanouye & Wyman 1980 | 1:1 | 100% / 100% | **yes** |
+| GF → DLM latency | vR 2014 (citing earlier work) | about 1.25 ms | 2.4 ms | **no** (delay floor, G7) |
+| GF Vm peak (spikes blocked) | vR 2017 model | 3.20 / 3.31 / 2.36 mV at r/v 8 / 14 / 40 | 2.88 / 2.92 / 2.33 mV | **approx.** |
+| Sustained post-stop Vm | vR 2017 model | −0.63 mV | +0.01 to +0.05 mV | **no** (parked) |
+| Slow-loom Vm peak timing (r/v 80) | vR 2017 model | −172 ms re collision | −88 ms | **no** (parked) |
+
+**Parked limitations** (not M2 blockers):
+- r/v 8 vs 14: GF peak height is flat there in von Reyn's own model, so this is plausibly the
+  race with the GF-independent long-mode pathway.
+- Missing sustained size-dependent inhibition (post-stop Vm, slow-loom peak timing).
+- Timing floor from the uniform delay and kinetics.
+
 ## M2 results against these targets (2026-12-11)
 
 Full numbers are in `docs/STATUS.md` (M2) and `data/runs/m2/summary.json`.

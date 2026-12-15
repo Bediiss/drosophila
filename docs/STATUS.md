@@ -1,6 +1,6 @@
 # Project status and handoff
 
-Last updated: 2026-12-11. Read this together with `CLAUDE.md` (the project brief) and
+Last updated: 2026-12-15. Read this together with `CLAUDE.md` (the project brief) and
 the ADRs in `docs/decisions/` before starting work.
 
 ## Where we are
@@ -13,10 +13,12 @@ are met:
   pass (see "M1" below).
 - **Our PyTorch LIF runs on the M0 subgraph,** with unit tests, deterministically.
 
-**M2 (escape experiment) has been run, but its "done when" is only partly met** (2026-12-11).
-The predicted directions hold, but the quantitative behaviour doesn't: the GF rarely spikes, and
-its speed dependence is reversed. See "M2" below. **The owner needs to decide on calibration
-before M3.**
+**M2 (escape experiment) is complete and its baseline is frozen** (2026-12-15). Synthetic
+looming input drives GF spiking; silencing LC4, LPLC2 or the GF changes the output in the
+literature-predicted direction; and GF spike probability now falls with loom speed as in von
+Reyn 2014 (−17.7%/decade, 95% CI [−22.2, −13.4], target −19.3). The frozen model is
+`configs/m2_baseline.yaml` (`experiments.baseline.load_baseline`). See "M2 frozen baseline"
+below. **Next: propose the M3 plan.**
 
 **Milestone M0 (data access and circuit extraction) is complete** (2026-12-10). Every item in
 its "done when" is met:
@@ -1033,9 +1035,59 @@ config), `acd60bf` (fixed per-connection weights, PSI → DLMn calibration), ADR
   - **Latency depends on W** (7.1 ms at 50 mV, 2.3 ms at 300 mV, PSI → DLMn) because of the
     uniform τ_syn/τ_m. The fly's GF → DLM latency is about 1.25 ms.
 
+### M2 frozen baseline (2026-12-15)
+
+Owner decision 2026-12-15: PSI → DLMn at 300 mV, freeze M2. **The frozen model:**
+`configs/m2_baseline.yaml`, built by `drosophila.experiments.baseline.load_baseline`
+(`tests/test_baseline.py`).
+
+| Component | Frozen value | Where decided |
+|---|---|---|
+| Circuit | MaleCNS v1.0 escape subgraph v1 (1,099 neurons) | M0, ADR 0002 |
+| Neuron model | Shiu et al. 2024 LIF; w_syn 0.275 mV (pinned) | ADR 0003, 0005 |
+| Weights | sign × count × w_syn × 730 / (full-CNS in-degree + 311) | ADR 0005, G10 |
+| Electrical synapses | GF → TTMn, GF → PSI: 8 mV jump (literature) | D2, G6 |
+| PSI → DLMn | 300 mV per connection (calibrated) | ADR 0008, G13 |
+| Encoder | von Reyn 2017 shapes, regularised NNLS deconvolution; LC4 15 Hz, LPLC2 10 Hz | G9–G10 |
+| GF readout | threshold rest + 4.0 mV; own OU noise, SD 0.9 mV, τ 5 ms | ADR 0007, G12 |
+| Interneuron background | none (ADR 0006 mechanism available, not used) | owner, 2026-12-15 |
+
+**Final M2 numbers** (300 trials per speed; P(GF) = either GF, loom onset to 300 ms after the
+90° stop):
+
+| r/v (ms) | 8 | 14 | 40 | 70 | 140 |
+|---|---|---|---|---|---|
+| P(GF), model [95% CI] | 0.29 [0.25, 0.35] | 0.34 [0.29, 0.39] | 0.23 [0.18, 0.28] | 0.12 [0.09, 0.16] | 0.12 [0.09, 0.17] |
+| von Reyn 2014 Fig. 1f | 0.37 | 0.24 | 0.21 | 0.18 | 0.09 |
+
+- **Speed trend:** −17.7%/decade, 95% CI [−22.2, −13.4] (von Reyn −19.3). RMSE 0.063
+  (0.041 without r/v 8 and 14).
+- **False alarms ≤ 0.3%.** 97–100% of first spikes come before the stop, clustered at the GF
+  voltage peak. At most one GF spike per responding loom (a single double at r/v 40).
+- **First-spike size threshold** about 39° (offline fit; von Reyn 2014 about 40°).
+- **Outputs:** TTMn, PSI and DLMn follow 100% of GF spikes. GF → DLMn latency 2.4 ms median
+  (fly about 1.25 ms). At rest and with the GF silenced, 0 output spikes.
+- **Silencing** (100 trials): LC4 silenced, P(GF) 0.00–0.08 (largest loss at fast looms);
+  LPLC2 silenced, 0.00–0.03; GF silenced, no TTMn/PSI/DLMn output.
+
+**Known limitations, parked (not M2 blockers):**
+1. **r/v 8 vs 14.** Von Reyn's P drops from 0.37 to 0.24, but GF peak voltage is flat there,
+   in his 2017 model and ours. It is plausibly a behavioural race with the slower,
+   GF-independent long-mode takeoff (von Reyn 2014), which v1 doesn't model. It accounts for
+   85% of the remaining error.
+2. **Voltage shape.** No sustained post-stop hyperpolarisation (ours +0.01 to +0.05 mV,
+   von Reyn −0.63 mV). Slow-loom peaks come late (r/v 80: −88 vs −172 ms re collision).
+   Loom-driven inhibition onto the GF is small and fast (a copy of LC4), and 3-hop
+   connectome paths supply no angular-size channel. Candidate mechanisms (LC4 large-angle
+   suppression, GF shunting/adaptation, a size-gated inhibitory drive) are for a later phase.
+3. **Timing floor.** The uniform 1.8 ms delay and τ_syn 5 / τ_m 20 ms kinetics give a GF → DLMn
+   latency of 2.4 ms (fly about 1.25 ms; G7). The encoder ends LC drive about 8 ms before the
+   loom stop, because it is fitted across von Reyn's instantaneous drop.
+4. **The model runs at about 0.3× real time** (one fly); optimise after M4.
+
 ## In progress
 
-Nothing is half-written; every change is committed. The M2 baseline items are done (300-trial check, PSI → DLMn). Pending owner: the PSI → DLMn weight (50 mV by rule, 7.2 ms latency; or a faster setting), then freeze and document the M2 baseline.
+Nothing is half-written; every change is committed. **M2 is complete and frozen** (2026-12-15). Next: propose the M3 plan (experiment runner + report) for approval.
 
 ## Decisions made
 
@@ -1110,3 +1162,8 @@ proposed.** The options were:
 
 Still open from M2: Ache 2019's full text (paywalled), and short vs long escape, which needs a
 non-GF route or the body (M4).
+
+**2026-12-15: M2 is complete and frozen** (see "M2 frozen baseline"). The calibration history
+above is kept as a record. **Next step: propose the M3 plan** (config-driven, seeded runner,
+metrics and plots, write-up against the papers), building on `configs/m2_baseline.yaml` and
+`experiments.baseline.load_baseline`. Wait for owner approval before writing M3 code.
