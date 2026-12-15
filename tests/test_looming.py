@@ -214,3 +214,33 @@ def test_encoder_method_names():
     assert enc.LoomEncoder(1, 1, inverse_filter="nnls").method == "nnls"
     with pytest.raises(ValueError):
         _ = enc.LoomEncoder(1, 1, inverse_filter="bogus").method
+
+
+def test_causal_encoder_delays_and_appearance():
+    e = enc.CausalLoomEncoder(15.0, 10.0, DT)
+    th = np.zeros(3000)
+    th[1000:] = np.linspace(10, 60, 2000)
+    r = e.rates_from_theta(th)
+    assert int(np.argmax(r["LPLC2"] > 0)) == 1000 + e.k_s  # von Reyn size delay - 1.8 ms
+    assert r["LC4"].max() < 30  # no spike from the object appearing at 10 deg
+
+
+def test_causal_encoder_is_causal():
+    e = enc.CausalLoomEncoder(15.0, 10.0, DT)
+    lm = Loom(rv_ms=40, onset_ms=200)
+    th = lm.theta(np.arange(0, 1200, DT))
+    full = e.rates_from_theta(th)
+    other = th.copy()
+    other[6000:] = 20.0  # change the future only
+    part = e.rates_from_theta(other)
+    for k in ("LC4", "LPLC2"):
+        assert np.array_equal(full[k][:6000], part[k][:6000])
+
+
+def test_causal_encoder_visual_cap():
+    """Past 90 deg the geometric angle keeps growing, but the encoder sees a stopped loom."""
+    e = enc.CausalLoomEncoder(15.0, 10.0, DT)
+    th = np.concatenate([np.zeros(10), np.linspace(10, 89, 3000), np.linspace(90, 179, 3000)])
+    r = e.rates_from_theta(th)
+    tail = slice(3010 + e.k_s + 500, None)  # well after the cap is reached and delays passed
+    assert r["LC4"][tail].max() == 0.0 and r["LPLC2"][tail].max() == 0.0

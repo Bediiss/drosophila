@@ -15,6 +15,8 @@ attribute the GF size component to LPLC2, so our encoder drives LPLC2 with it.
 from __future__ import annotations
 
 import hashlib
+import math
+from collections import deque
 from dataclasses import dataclass
 
 import numpy as np
@@ -121,13 +123,19 @@ class LoomEncoder:
         v_shape /= velocity_exc(np.inf) - velocity_exc(0.0)
         s_shape = size_exc(th) / 1.7 * (thd > 0)
         if self.method == "analytic":
-            v_shape = inverse_psp_filter(v_shape, dt_ms, self.tau_m_ms, self.tau_syn_ms,
-                                         self.smooth_ms)  # fmt: skip
-            s_shape = inverse_psp_filter(s_shape, dt_ms, self.tau_m_ms, self.tau_syn_ms,
-                                         self.smooth_ms)  # fmt: skip
+            v_shape = inverse_psp_filter(
+                v_shape, dt_ms, self.tau_m_ms, self.tau_syn_ms, self.smooth_ms
+            )
+            s_shape = inverse_psp_filter(
+                s_shape, dt_ms, self.tau_m_ms, self.tau_syn_ms, self.smooth_ms
+            )
         elif self.method == "nnls":
-            kw = dict(tau_m_ms=self.tau_m_ms, tau_syn_ms=self.tau_syn_ms,
-                      bin_ms=self.nnls_bin_ms, smoothness=self.nnls_smoothness)  # fmt: skip
+            kw = dict(
+                tau_m_ms=self.tau_m_ms,
+                tau_syn_ms=self.tau_syn_ms,
+                bin_ms=self.nnls_bin_ms,
+                smoothness=self.nnls_smoothness,
+            )
             v_shape = nnls_psp_deconvolve(v_shape, dt_ms, **kw)
             s_shape = nnls_psp_deconvolve(s_shape, dt_ms, **kw)
         d_v = max(DELAY_LC4_EXC - self.synaptic_delay_ms, 0.0)
@@ -219,3 +227,79 @@ def nnls_psp_deconvolve(
         out[out < 0] = 0.0
     _NNLS_CACHE[key] = out
     return out.copy()
+
+
+class CausalLoomEncoder:
+    """Causal, step-by-step LC4/LPLC2 rates from live (theta, dtheta/dt): M4 closed loop.
+
+    Same von Reyn 2017 shapes, gains and delays as `LoomEncoder`, but every output depends only
+    on the past, so it can be driven by a live, fly-dependent loom. Instead of the frozen
+    encoder's offline NNLS deconvolution (non-causal; it ends LC4 drive about 18 ms before the
+    90 deg stop), each shape y is smoothed by a one-sided exponential (smooth_ms) and passed
+    through the inverse of the membrane leak only, r = y + tau_m dy/dt (backward difference),
+    clipped at 0. Dropping the second-order tau_syn term avoids the post-stop rebound of the
+    analytic inverse. No refit: use the frozen gains.
+
+    Visual cap: theta is capped at `cap_deg` (90 deg, like the open-loop loom) before the
+    shapes are computed, and dtheta/dt comes from the capped theta, so it can't diverge as the
+    object closes in. The physical object is unaffected (ADR 0011).
+    """
+
+    def __init__(
+        self,
+        gain_lc4_hz: float,
+        gain_lplc2_hz: float,
+        dt_ms: float,
+        *,
+        synaptic_delay_ms: float = 1.8,
+        tau_m_ms: float = 20.0,
+        smooth_ms: float = 1.0,
+        cap_deg: float = 90.0,
+    ):
+        self.g4, self.g2, self.dt = gain_lc4_hz, gain_lplc2_hz, dt_ms
+        self.tau_m, self.cap = tau_m_ms, cap_deg
+        self.a = math.exp(-dt_ms / smooth_ms) if smooth_ms > 0 else 0.0
+        self.k_v = max(round((DELAY_LC4_EXC - synaptic_delay_ms) / dt_ms), 0)
+        self.k_s = max(round((DELAY_SIZE_EXC - synaptic_delay_ms) / dt_ms), 0)
+        self.reset()
+
+    def reset(self) -> None:
+        self.th_prev = None
+        self.ys = {"v": 0.0, "s": 0.0}
+        self.ys_prev = {"v": 0.0, "s": 0.0}
+        self.q_v = deque([0.0] * self.k_v)
+        self.q_s = deque([0.0] * self.k_s)
+
+    def step(self, theta_deg: float) -> tuple[float, float]:
+        """Advance one dt with the current (uncapped) angular size; returns (LC4, LPLC2) Hz."""
+        th = min(float(theta_deg), self.cap)
+        # deg/ms; 0 on the step the object appears (theta jumps from 0 to its start size),
+        # as the open-loop loom's analytic dtheta/dt ignores the appearance
+        visible_before = self.th_prev is not None and self.th_prev > 0
+        thd = (th - self.th_prev) / self.dt if visible_before else 0.0
+        self.th_prev = th
+        y_v = max(float(velocity_exc(thd) - velocity_exc(0.0)), 0.0)
+        y_v /= float(velocity_exc(np.inf) - velocity_exc(0.0))
+        y_s = float(size_exc(th)) / 1.7 * (thd > 0)
+        out = {}
+        for key, y in (("v", y_v), ("s", y_s)):
+            prev = self.ys[key]
+            sm = self.a * prev + (1 - self.a) * y
+            r = sm + self.tau_m * (sm - prev) / self.dt
+            self.ys[key] = sm
+            out[key] = max(r, 0.0)
+        # delays: output the value from exactly k steps ago (0 before that)
+        rv, rs = out["v"], out["s"]
+        if self.k_v:
+            self.q_v.append(rv)
+            rv = self.q_v.popleft()
+        if self.k_s:
+            self.q_s.append(rs)
+            rs = self.q_s.popleft()
+        return self.g4 * rv, self.g2 * rs
+
+    def rates_from_theta(self, theta_deg: np.ndarray) -> dict[str, np.ndarray]:
+        """Run `step` over a whole sampled theta(t) (for checks against the offline encoder)."""
+        self.reset()
+        out = np.array([self.step(t) for t in theta_deg])
+        return {"LC4": out[:, 0], "LPLC2": out[:, 1]}
