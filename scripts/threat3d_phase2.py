@@ -316,7 +316,15 @@ def pick(t: pd.DataFrame, c: dict, chosen: dict) -> pd.Series | None:
         m = g[g.escaped]
         m = m if len(m) else g[g.took_off]
     elif c["pick"] == "ceiling_contact":
-        m = g[g.ceiling_contact_ms.notna()]
+        # the ceiling first, then the sphere: prefer the trial that escaped from the open perch
+        m = g[
+            g.ceiling_contact_ms.notna()
+            & (g.contact_ms.isna() | (g.ceiling_contact_ms < g.contact_ms))
+        ]
+        if "perch_escape" in chosen:
+            x = chosen["perch_escape"]
+            same = m[(m.rv_ms == x.rv_ms) & (m.trial == x.trial)]
+            m = same if len(same) else m
         m = m if len(m) else g[g.took_off]
     else:
         m = g[g.took_off & g.escaped]

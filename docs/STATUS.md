@@ -1350,9 +1350,34 @@ cameras) waits for the owner's review. Write-up `docs/threat3d_phase1.md`, ADR 0
   - Dives are worse: the fly's up-and-back jump goes into the dive path.
   - Five clips in `docs/media/3d/`.
 
+### 3D phase 2: perch, slope, ceiling, rolling sphere (2026-12-15)
+
+Body and arena only (brain frozen). Write-up `docs/threat3d_phase2.md`, ADR 0014, G17. Run
+`data/runs/3d/phase2_20261215b` (git `9ab0723`): 300 trials in 219 s on 8 workers. Seeds as
+phase 1, so the perch, slope and ceiling brains equal phase 1's flat brains (identical takeoff
+decisions in 100% of trials).
+
+- **Slope adhesion check (30°, facing downhill):**
+  - Drift 0.06 µm in 2.2 s with adhesion, 6.5 mm without (the fly slides).
+  - Released on the first step at or after the TTM onset, in every trial.
+  - TTM → liftoff 5.09 ms.
+  - Launch 79.7° in the world, 70.2° relative to the surface, slightly forward (towards the
+    threat).
+- **Outcomes** (r = 5 mm; of the 5 paired takeoffs that escape on the flat):
+  - perch: all 5 still escape;
+  - perch with TTMn only (ballistic hop): 4 become hits;
+  - slope: 2 become hits;
+  - ceiling: all 5 become hits (19 of 20 takeoffs hit the slab 9.4 ms after liftoff; 0 of 60
+    escape).
+  - The rolling sphere (centre at z = r): P(escape) 0.03 / 0.07 at r/v 14 / 40.
+- **Five two-camera composites** in `docs/media/3d/p2_*.mp4`, trimmed to 50 ms before the loom
+  onset.
+- **Bug fixed:** the rolling re-aim leaked into the drift reference (3.84 mm, a measurement
+  artefact). It's fixed, a regression test added, and the run repeated with identical outcomes.
+
 ## In progress
 
-Nothing is half-written; every change is committed. **3D phase 1 is done** (`docs/threat3d_phase1.md`). Waiting for the owner's review before phase 2 (obstacles, slopes/perches, multi-camera).
+Nothing is half-written; every change is committed. **3D phases 1 and 2 are done** (`docs/threat3d_phase1.md`, `docs/threat3d_phase2.md`). Waiting for the owner to choose what comes next.
 
 ## Decisions made
 
@@ -1444,3 +1469,5 @@ coupling, long-mode/post-stop dynamics (which first needs the standing creep fix
 plan and wait for approval before writing code.
 
 **2026-12-15: 3D phase 1 is done** (see "3D phase 1"). **Next step: owner review, then phase 2** (static obstacles, slopes/perches, multi-camera showcases) through `body/arena.py`.
+
+**2026-12-15: 3D phase 2 is done** (see "3D phase 2"). README refreshed with the full pipeline. **Next step: the owner chooses** (candidates so far: simulator speedup, GF–GCI bilateral coupling, long-mode/post-stop dynamics). Propose a plan and wait for approval.
