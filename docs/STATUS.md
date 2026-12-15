@@ -1244,7 +1244,7 @@ and keep the 90° visual cap apart from the physical collision. ADR 0012, assump
     rates, GF noise, per-neuron thresholds, silencing and recording, in chunks of 1, 7, 333 and
     10 × 300.
   - `run()` is unchanged: M3 smoke outputs (trials, spikes, Vm) are identical to the 3.12 run.
-- **Causal encoder vs frozen NNLS** (`docs/figures/m4_causal_vs_nnls_vgf.png`; noise-free, GF
+- **Causal encoder vs frozen NNLS** (`docs/figures/m4/causal_vs_nnls_vgf.png`; noise-free, GF
   spikes blocked, same 20 seeds):
   - Peak trial-mean V_GF agrees: 2.97 vs 2.99 mV at r/v 14, 2.32 vs 2.33 mV at r/v 40.
   - The causal peak comes later: 12 vs 22 ms before collision (r/v 14) and 29 vs 48 ms
@@ -1261,7 +1261,7 @@ and keep the 90° visual cap apart from the physical collision. ADR 0012, assump
   - The 34 trials with no motor output are identical for the whole trial.
   - With motor output, the trains first differ 10–85 ms after the motor onset (≥ the 9 ms
     encoder delay).
-- **(b) θ diverges after liftoff** (`docs/figures/m4_closed_loop_theta.png`). The fly jumps back
+- **(b) θ diverges after liftoff** (`docs/figures/m4/closed_loop_theta.png`). The fly jumps back
   and up, so the object shrinks in its view.
   - Takeoffs before the 90° stop (9 of 16): at the open-loop stop time the live θ is 2.8–81°
     instead of 90° (r/v 40 trial 7: 18°; r/v 70 trial 7: 2.8°; r/v 140: 12.6°).
@@ -1300,9 +1300,35 @@ and keep the 90° visual cap apart from the physical collision. ADR 0012, assump
     documented.
   - The live θ jumped to 180° after a near miss. Now 0° when the disc passes beside the eye.
 
+### M4 complete (2026-12-15)
+
+Write-up: `docs/m4_writeup.md`. Figures are in `docs/figures/m4/` and clips in
+`docs/media/m4/`, copied from the gitignored run folders. No new simulations in step 4.
+
+- **Exit criteria (CLAUDE.md §4: GF/descending output drives the FlyGym fly; the stimulus
+  responds to fly position):** both met.
+  - Open-loop run `m4_open_loop_20261215b` (git `6151508`): takeoff follows the GF, and GF
+    silenced gives 0 takeoffs.
+  - Closed-loop run `closed_loop_20261215b` (git `3c4a963`): θ comes from the live eye and
+    diverges after liftoff, and P(takeoff) is within CIs of open loop.
+  - ADRs 0009–0012, G14–G15. 139 tests pass; CI green.
+- **Encoder trade-off (r/v 8):**
+  - The frozen NNLS encoder (M2/M3, unchanged) looks ahead and ends LC4 drive 15 ms before
+    collision.
+  - The causal encoder (closed loop only) drives until 1 ms after it: 32% more LC4 drive,
+    concentrated around the stop.
+  - Result: P(GF) 0.28 → 0.45 and first GF spikes 10 ms later. Many r/v 8 takeoffs then land
+    near or after collision.
+  - Von Reyn 2014's 0.37 lies between the two encoders.
+- **Standing creep (0.46 mm/s, no adhesion):** joining the body at the first motor spike is
+  exact for a stationary GF-driven ballistic takeoff. Fixing the creep (adhesion released at
+  takeoff, or friction tuning) is a prerequisite for postural leaning and long-mode escapes.
+- **M4 is closed.** In this setup the loop can't change the takeoff decision (it comes before
+  any visual feedback), only what happens after the jump.
+
 ## In progress
 
-Nothing is half-written; every change is committed. M4 step 3 is done (closed loop, ADR 0012). Waiting for the owner's go-ahead for step 4 (the M4 write-up that closes M4).
+Nothing is half-written; every change is committed. **M4 is complete** (`docs/m4_writeup.md`). Waiting for the owner to choose the next milestone.
 
 ## Decisions made
 
@@ -1387,3 +1413,8 @@ metrics and plots, write-up against the papers), building on `configs/m2_baselin
 body: GF/descending output drives takeoff; stimulus responds to the fly's position), consuming
 the frozen baseline via `load_baseline()` and the spike format in `docs/m3_outputs.md`. Wait
 for owner approval before writing M4 code.
+
+**2026-12-15: M4 is complete** (see "M4 complete" and `docs/m4_writeup.md`). **Next step: the
+owner picks the next milestone.** Candidates named so far: simulator speedup, GF–GCI bilateral
+coupling, long-mode/post-stop dynamics (which first needs the standing creep fixed). Propose a
+plan and wait for approval before writing code.

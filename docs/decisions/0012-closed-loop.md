@@ -60,7 +60,7 @@ the loom will stop at 90° and ends LC4 drive about 18 ms early. The owner's ins
 - The closed loop uses a different (causal) encoder from the frozen M2/M3 baseline.
   - Peak V_GF matches within 0.02 mV at r/v 14 and 40.
   - The peak comes 10–19 ms later, just after the 90° stop instead of just before it.
-  - `docs/figures/m4_causal_vs_nnls_vgf.png`.
+  - `docs/figures/m4/causal_vs_nnls_vgf.png`.
 
   So closed-loop takeoff timing is compared with step 2 within CIs, not bit for bit.
 - Only the coupled mapping is implemented in the loop (`literal` raises).
