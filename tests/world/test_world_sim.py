@@ -2,6 +2,7 @@
 schedule. Uses a stub brain, so no data or numba needed."""
 
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -116,13 +117,13 @@ class StubBrain:
         self.thetas = []
 
     def tick(self, th):
-        from drosophila.world.brain_rt import TickResult
-
         th = np.asarray(th, float)
         self.thetas.extend(th.tolist())
         self.step += len(th)
-        return TickResult(
-            np.zeros((0, 2), np.int64), np.zeros((len(th), 2)), np.zeros((len(th), 2))
+        return SimpleNamespace(
+            spikes=np.zeros((0, 2), np.int64),
+            v_gf=np.zeros((len(th), 2)),
+            rates=np.zeros((len(th), 2)),
         )
 
 
