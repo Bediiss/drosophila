@@ -198,15 +198,50 @@ class Arena:
             inside, outside, sid = (a, b, sa) if sa is not None else (b, a, sb)
             if not self._peeks(outside, sid):  # ... unless the other end peeks in at the rim
                 return True
-        for r in self.rocks:
-            if _seg_ellipsoid(a, b, r):
+        x0, x1 = min(a[0], b[0]), max(a[0], b[0])
+        y0, y1 = min(a[1], b[1]), max(a[1], b[1])
+        z0, z1 = min(a[2], b[2]), max(a[2], b[2])
+        for bx0, bx1, by0, by1, bz0, bz1, kind, o in self._boxes():
+            if x1 < bx0 or x0 > bx1 or y1 < by0 or y0 > by1 or z1 < bz0 or z0 > bz1:
+                continue  # the segment can't reach this obstacle (exact: same answer, faster)
+            if kind == 0:
+                if _seg_ellipsoid(a, b, o):
+                    return True
+            elif kind == 1:
+                if _seg_vcyl(a, b, o.x, o.y, o.stem_r, o.cap_z):
+                    return True
+                if _seg_slab(a, b, o.x, o.y, o.cap_r, o.cap_z, o.cap_z + o.cap_th):
+                    return True
+            elif _seg_leaf(a, b, o):
                 return True
-        for m in self.mushrooms:
-            if _seg_vcyl(a, b, m.x, m.y, m.stem_r, m.cap_z):
-                return True
-            if _seg_slab(a, b, m.x, m.y, m.cap_r, m.cap_z, m.cap_z + m.cap_th):
-                return True
-        return any(_seg_leaf(a, b, f) for f in self.ferns)
+        return False
+
+    def _boxes(self) -> list:
+        """Axis-aligned bounds of every occluder (cached; rebuilt if the lists change)."""
+        key = tuple((id(x), len(x)) for x in (self.rocks, self.mushrooms, self.ferns))
+        if getattr(self, "_box_key", None) != key:
+            e = 1e-6
+            out = [
+                (
+                    r.x - r.rx - e,
+                    r.x + r.rx + e,
+                    r.y - r.ry - e,
+                    r.y + r.ry + e,
+                    -r.h - e,
+                    r.h + e,
+                    0,
+                    r,
+                )
+                for r in self.rocks
+            ]
+            for m in self.mushrooms:
+                q = max(m.stem_r, m.cap_r) + e
+                out.append((m.x - q, m.x + q, m.y - q, m.y + q, -e, m.cap_z + m.cap_th + e, 1, m))
+            for f in self.ferns:
+                q = max(f.length, f.width) + e
+                out.append((f.x - q, f.x + q, f.y - q, f.y + q, f.z - e, f.z + e, 2, f))
+            self._box_list, self._box_key = out, key
+        return self._box_list
 
     # ---- navigation helpers ----------------------------------------------------------------
     def obstacle_push(self, p, margin: float = 1.0) -> np.ndarray:
