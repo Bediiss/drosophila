@@ -241,7 +241,7 @@ class World:
         self.stats["attacks"] += 1
 
     def swoop_now(self) -> None:
-        self.bird.swoop_now(self.t, self.fly)
+        self.bird.swoop_now(self.t, self.fly, self.arena)
         self.stats["swoops"] += 1
 
     # ---- stepping ----------------------------------------------------------------------------
@@ -377,7 +377,7 @@ class World:
                 sp_flag[j] = FLAG["ttmn"]
                 if self.fly.can_escape:
                     away = self._threat_xy()
-                    self.fly.ttm(ts, away)
+                    self.fly.ttm(ts, away, self.arena)
                     self.stats["escapes"] += 1
                     self.events.append((ts, "TTMn -> jump"))
             elif nrn in self.dlmn_idx:
