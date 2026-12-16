@@ -5,6 +5,7 @@ import { W, buildWorld, buildSky, setTimeOfDay, makeFly, poseFly, makeSpider, po
   animateWorld } from "./scene.js";
 import { HUD } from "./hud.js";
 import { Perf } from "./perf.js";
+import { Interp } from "./interp.js";
 
 const canvas = document.getElementById("view");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -14,6 +15,8 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 const perf = new Perf(renderer); // Gate 0 telemetry (P toggles the overlay)
+window.__perf = perf; // for console inspection
+const interp = new Interp(); // smooth motion between server frames
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 4000);
@@ -54,8 +57,10 @@ ws.onmessage = (ev) => {
     hud = new HUD(m);
     fly = makeFly(); spider = makeSpider(); bird = makeBird();
     scene.add(fly.root, spider.root, bird.root, bird.shadow);
+    warmShaders();
   } else if (m.type === "frame") {
     frame = m;
+    interp.push(m, performance.now());
     perf.onMessage(parseMs, m);
     if (m.telemetry) console.log("[telemetry] server summary saved to", m.telemetry.path, m.telemetry);
   }
@@ -121,8 +126,10 @@ function animate(now) {
   const frameMs = now - lastWall;
   const dtWall = Math.min(0.1, (now - lastWall) / 1000);
   lastWall = now;
+  let shown = frame;
   if (frame && world) {
-    const f = frame;
+    const f = interp.sample(now) ?? frame; // drawn: blended between the last two frames
+    shown = f;
     const fp = W(...f.fly.p), sp = W(...f.spider.p);
     fly.root.position.copy(fp);
     fly.root.rotation.set(0, f.fly.yaw, 0);
@@ -182,8 +189,24 @@ function animate(now) {
     renderer.setScissorTest(false);
   }
   renderMs = performance.now() - tRender;
-  perf.frameEnd(frameMs, renderMs, hudMs, frame);
+  perf.frameEnd(frameMs, renderMs, hudMs, shown);
 }
+// Compile every shader program now, not when an object first shows up: a first draw of the bird
+// (hidden while away) cost a 138 ms render and a multi-second stall in Chrome (Gate 1, fix F).
+// compile() skips invisible objects, so show everything, draw one frame (which also builds the
+// shadow-depth programs), then restore visibility and culling.
+function warmShaders() {
+  const shown = [], culled = [];
+  scene.traverse((o) => {
+    if (!o.visible) { o.visible = true; shown.push(o); }
+    if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); }
+  });
+  renderer.compile(scene, camera);
+  renderer.render(scene, camera);
+  for (const o of shown) o.visible = false;
+  for (const o of culled) o.frustumCulled = true;
+}
+
 requestAnimationFrame(animate);
 perf.btn.onclick = () => { const s = perf.summary(); console.log("[telemetry] client", JSON.stringify(s)); send({ cmd: "telemetry", client: s }); };
 

@@ -23,8 +23,9 @@ export class Perf {
     this.msgsSinceRender = 0;
     this.lastArrival = null;
     this.lastFrameT = null;
+    this.compiles = []; // frames that compiled new shader programs (hitches)
+    this.longFrames = []; // frames over 100 ms, with when and in which phase
     this.lastFlyPos = null;
-    this.lastRenderedFrame = null;
     this.gpu = this.gpuInfo();
     const gl = renderer.getContext();
     this.gl = gl;
@@ -118,6 +119,10 @@ export class Perf {
     if (this.tq && this.curQ) { this.gl.endQuery(this.tq.TIME_ELAPSED_EXT); this.queries.push({ q: this.curQ, phase: this.phase }); }
     this.add("frame_ms", dtWallMs);
     this.add("render_ms", renderMs);
+    if (dtWallMs > 100) this.longFrames.push({ t_s: +(performance.now() / 1000).toFixed(2), frame_ms: +dtWallMs.toFixed(0), render_ms: +renderMs.toFixed(1), phase: this.phase });
+    const np = this.renderer.info.programs ? this.renderer.info.programs.length : 0; // shader programs
+    if (np > (this.nPrograms ?? np)) this.compiles.push({ t_s: +(performance.now() / 1000).toFixed(2), new_programs: np - this.nPrograms, render_ms: +renderMs.toFixed(1), phase: this.phase });
+    this.nPrograms = np;
     this.add("shadow_ms", this.cur.shadow_ms);
     this.add("hud_ms", hudMs);
     const r = this.renderer.info.render;
@@ -134,8 +139,7 @@ export class Perf {
         this.add("fly_move_per_render_mm", d);
         if (frame.fly.mode === "flight" || frame.fly.mode === "ballistic") this.add("fly_move_airborne_mm", d);
       }
-      this.add("same_frame_rendered", frame === this.lastRenderedFrame ? 1 : 0);
-      this.lastRenderedFrame = frame;
+      this.add("same_frame_rendered", frame.t === this.lastFrameT ? 1 : 0); // world on screen did not move
       this.lastFrameT = frame.t;
       this.lastFlyPos = p.slice();
     }
@@ -145,7 +149,7 @@ export class Perf {
   summary() {
     this.gpu.canvas = [this.renderer.domElement.width, this.renderer.domElement.height];
     this.gpu.window = [innerWidth, innerHeight];
-    const out = { gpu: this.gpu, phases: {} };
+    const out = { gpu: this.gpu, phases: {}, compiles: this.compiles, long_frames: this.longFrames };
     for (const p of PHASES) {
       out.phases[p] = {};
       for (const [k, v] of Object.entries(this.data[p])) out.phases[p][k] = stats(v);
