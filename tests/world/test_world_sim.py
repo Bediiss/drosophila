@@ -9,6 +9,8 @@ import pytest
 
 from drosophila.world.arena import Arena, Fern, Mushroom, Rock, default_arena
 from drosophila.world.creatures import (
+    LAUNCH_AZ_MAX,
+    LAUNCH_EL_RANGE,
     SPIDER_LOOM_R,
     SPIDER_R,
     TAKEOFF_ELEV,
@@ -17,6 +19,7 @@ from drosophila.world.creatures import (
     TTM_TO_LIFTOFF,
     Fly,
     Spider,
+    _arc_hits,
     seen_theta,
 )
 from drosophila.world.sim import DVR, FLAG, F, World
@@ -79,9 +82,35 @@ def test_escape_launch_is_the_calibrated_arc_away_from_the_threat():
         fly.step(t, 0.1, EMPTY, True, sp)
         t += 0.1
     speed = float(np.linalg.norm(fly.v))
-    assert speed == pytest.approx(TAKEOFF_SPEED)
-    assert math.asin(fly.v[2] / speed) == pytest.approx(TAKEOFF_ELEV)
-    assert fly.v[0] < 0  # away from the spider (which is at +x)
+    assert speed == pytest.approx(TAKEOFF_SPEED)  # the calibrated launch speed
+    el = math.asin(fly.v[2] / speed)
+    assert LAUNCH_EL_RANGE[0] - 1e-9 <= el <= LAUNCH_EL_RANGE[1] + 1e-9  # scattered round 65 deg
+    az = math.atan2(fly.v[1], fly.v[0])
+    assert abs(abs(az) - math.pi) <= LAUNCH_AZ_MAX + 1e-9  # away from the spider (at +x)
+
+
+def test_launch_scatter_is_centred_away_and_varies():
+    sp = Spider(p=np.array([30.0, 0.0, 0.0]))
+    az, el = [], []
+    for seed in range(200):
+        fly = Fly(p=np.array([0.0, 0.0, 0.0]), rng=np.random.default_rng(seed))
+        fly.ttm(0.0, sp.p, EMPTY)
+        az.append(math.degrees(abs(fly.escape_dir)) - 180.0)  # 0 = straight away
+        el.append(math.degrees(fly.escape_elev))
+    az, el = np.abs(az), np.array(el)
+    assert np.median(az) < 30.0 and az.max() > 25.0  # mostly away, but not one template
+    assert abs(el.mean() - math.degrees(TAKEOFF_ELEV)) < 2.0 and el.std() > 4.0
+
+
+def test_launch_is_biased_clear_of_a_rock_in_the_way():
+    rock = Arena(rocks=[Rock(-12.0, 0.0, 8.0, 8.0, 14.0)], mushrooms=[], ferns=[])
+    sp = Spider(p=np.array([30.0, 0.0, 0.0]))
+    clear = 0
+    for seed in range(50):
+        fly = Fly(p=np.array([0.0, 0.0, 0.0]), rng=np.random.default_rng(seed))
+        fly.ttm(0.0, sp.p, rock)
+        clear += _arc_hits(fly.p, fly.escape_dir, fly.escape_elev, rock) == 0
+    assert clear >= 40  # the away direction is blocked; most launches find a gap beside it
 
 
 def test_spider_lunge_speed_follows_r_over_v():

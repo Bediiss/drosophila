@@ -7,6 +7,11 @@ rules the brain's input depends on:
   (vertical cylinders) and caps (horizontal slabs), and leaves (tilted ellipses);
 - shelter: under a low mushroom cap or a fern leaf the fly is hidden: anything seen between a
   point inside a shelter and a point outside it is blocked (the gills / the drooping leaf).
+
+Gate 2.5 adds solid colliders for bodies (fly, bird): cheap analytic volumes matching what the
+client draws (rock half-ellipsoids, stem cylinders, cap domes with their underside, fern stalks
+and the arched fern blade as a thin shell), each behind a bounding-box early exit. The visibility
+rules above are unchanged.
 """
 
 from __future__ import annotations
@@ -18,6 +23,10 @@ import numpy as np
 
 PEEK_MM = 6.0  # how close to a shelter's rim an eye must be to see underneath
 CAP_DOME = 1.8  # cap dome height / cap thickness (as rendered)
+CAP_UNDER = 0.2  # solid thickness below the cap's underside (gills), mm
+FERN_STALK_R = 0.6  # fern stalk radius (as rendered), mm
+LEAF_HALF = 0.35  # half-thickness of the fern blade shell, mm
+LEAF_MIN_Z = 1.5  # below this the blade lies in the moss: no shell (a walker passes under/over)
 
 
 @dataclass(frozen=True)
@@ -146,8 +155,9 @@ class Arena:
             if math.hypot(p[0] - m.x, p[1] - m.y) < m.cap_r and p[2] < m.cap_z:
                 return m.cap_z
         for f in self.ferns:
-            if f.shelter((p[0], p[1], 0.0)) and p[2] < f.z:
-                return f.z
+            zl = leaf_z(f, p[0], p[1])
+            if zl is not None and zl >= LEAF_MIN_Z and p[2] < zl:
+                return zl
         return None
 
     def free_ground(self, p, margin: float = 2.0) -> np.ndarray:
@@ -259,6 +269,60 @@ class Arena:
                 push += np.array([dx, dy]) / d * (m.stem_r + margin - d) * 4.0
         return push
 
+    def _solids(self) -> list:
+        """Bounding boxes of every solid collider (cached like _boxes)."""
+        key = tuple((id(x), len(x)) for x in (self.rocks, self.mushrooms, self.ferns))
+        if getattr(self, "_solid_key", None) != key:
+            out = [(r.x - r.rx, r.x + r.rx, r.y - r.ry, r.y + r.ry, r.h, 0, r) for r in self.rocks]
+            for m in self.mushrooms:
+                q = max(m.stem_r, m.cap_r)
+                top = m.cap_z + CAP_DOME * m.cap_th
+                out.append((m.x - q, m.x + q, m.y - q, m.y + q, top, 1, m))
+            for f in self.ferns:
+                q = max(f.length, f.width)
+                out.append((f.x - q, f.x + q, f.y - q, f.y + q, f.z + 0.4 + LEAF_HALF, 2, f))
+            self._solid_list, self._solid_key = out, key
+        return self._solid_list
+
+    def max_top(self) -> float:
+        """Height of the highest prop (nothing to hit above it)."""
+        return max((b[4] for b in self._solids()), default=0.0)
+
+    def penetration(self, c, rad: float, prev=None) -> tuple[float, str, tuple | None]:
+        """Deepest overlap of a sphere (centre c, radius rad) with any prop: (depth mm, kind,
+        push vector out). kind is rock / stem / cap / fern_stalk / fern_leaf, '' if clear."""
+        x, y, z = float(c[0]), float(c[1]), float(c[2])
+        best, kind, vec = 0.0, "", None
+        for x0, x1, y0, y1, top, k, o in self._solids():
+            if x < x0 - rad or x > x1 + rad or y < y0 - rad or y > y1 + rad or z > top + rad:
+                continue
+            if k == 0:
+                v, name = _push_rock(o, (x, y, z), rad), "rock"
+            else:
+                q = (x, y, z)
+                hit = _push_mushroom(o, q, rad) if k == 1 else _push_fern(o, q, rad, prev)
+                v, name = hit if hit is not None else (None, "")
+            if v is not None:
+                dep = math.sqrt(_n2(v))
+                if dep > best:
+                    best, kind, vec = dep, name, v
+        return best, kind, vec
+
+    def push_out(self, c, rad: float, prev=None, iters: int = 4) -> tuple[np.ndarray, float]:
+        """Move a sphere centre out of every prop (deepest first, a few passes). Returns the new
+        centre and the total distance pushed (0 = was clear)."""
+        p = np.array(c, float)
+        moved = 0.0
+        for _ in range(iters):
+            dep, _, v = self.penetration(p, rad, prev)
+            if v is None or dep < 1e-9:
+                break
+            p[0] += v[0]
+            p[1] += v[1]
+            p[2] += v[2]
+            moved += dep
+        return p, moved
+
     def shelter_spots(self) -> list[np.ndarray]:
         """Resting points under cover: beside each mushroom stem, under each leaf."""
         out = []
@@ -267,8 +331,9 @@ class Arena:
                 ang = 0.7
                 rr = m.stem_r + 0.45 * (0.8 * m.cap_r - m.stem_r)
                 out.append(np.array([m.x + rr * math.cos(ang), m.y + rr * math.sin(ang), 0.0]))
-        for f in self.ferns:
-            out.append(np.array([f.x, f.y, 0.0]))
+        for f in self.ferns:  # beside the stalk (inside it the fly was trapped), under the arch
+            off = 0.35 * f.width
+            out.append(np.array([f.x - off * math.sin(f.yaw), f.y + off * math.cos(f.yaw), 0.0]))
         return [s for s in out if self.sheltered(s) and not self.in_rock(s, margin=1.0)]
 
     def perches(self) -> list[np.ndarray]:
@@ -282,6 +347,98 @@ class Arena:
             "ferns": [f.__dict__ for f in self.ferns],
             "food": self.food,
         }
+
+
+# ---- solid colliders (Gate 2.5) ------------------------------------------------------------
+def leaf_z(f: Fern, x: float, y: float) -> float | None:
+    """Height of the arched fern blade above (x, y), as the client draws it (highest in the
+    middle, drooping to the ground towards the tips), or None outside the blade."""
+    dx, dy = x - f.x, y - f.y
+    c, s = math.cos(f.yaw), math.sin(f.yaw)
+    u = (c * dx + s * dy) / f.length
+    if abs(u) >= 1.0:
+        return None
+    e = f.width * math.sqrt(1.0 - u * u)
+    v = abs(-s * dx + c * dy)
+    if v >= e:
+        return None
+    return f.z * (1.0 - 1.6 * u * u) + 0.4 * v / e
+
+
+def _push_rock(r: Rock, c, rad: float):
+    """Push (vector) of a sphere out of a rock's upper half-ellipsoid, grown by rad (ray from
+    the centre on the ground), or None if clear."""
+    dx, dy, dz = c[0] - r.x, c[1] - r.y, max(c[2], 0.0)
+    q2 = (dx / (r.rx + rad)) ** 2 + (dy / (r.ry + rad)) ** 2 + (dz / (r.h + rad)) ** 2
+    if q2 >= 1.0:
+        return None
+    q = math.sqrt(q2)
+    if q < 1e-6:
+        return (0.0, 0.0, r.h + rad - dz)
+    k = 1.0 / q - 1.0
+    return (dx * k, dy * k, dz * k + (dz - c[2]))
+
+
+def _push_mushroom(m: Mushroom, c, rad: float):
+    dx, dy = c[0] - m.x, c[1] - m.y
+    d = math.hypot(dx, dy)
+    z = c[2]
+    best = None
+    # stem
+    if d < m.stem_r + rad and z < m.cap_z:
+        k = (m.stem_r + rad - d) / max(d, 1e-9)
+        best = (dx * k, dy * k, 0.0) if d > 1e-9 else (m.stem_r + rad, 0.0, 0.0)
+    name = "stem"
+    # cap: dome above the underside, a thin solid gill layer below it
+    dome = CAP_DOME * m.cap_th
+    if z >= m.cap_z:
+        q2 = (d / (m.cap_r + rad)) ** 2 + ((z - m.cap_z) / (dome + rad)) ** 2
+        if q2 < 1.0:
+            q = math.sqrt(q2)
+            if q < 1e-6:
+                cand = (0.0, 0.0, dome + rad)
+            else:
+                k = 1.0 / q - 1.0
+                cand = (dx * k, dy * k, (z - m.cap_z) * k)
+            if best is None or _n2(cand) > _n2(best):
+                best, name = cand, "cap"
+    elif z > m.cap_z - CAP_UNDER - rad and d < m.cap_r + rad:
+        down = z - (m.cap_z - CAP_UNDER - rad)
+        out = m.cap_r + rad - d
+        if down <= out:
+            cand = (0.0, 0.0, -down)
+        else:
+            k = out / max(d, 1e-9)
+            cand = (dx * k, dy * k, 0.0)
+        if best is None or _n2(cand) > _n2(best):
+            best, name = cand, "cap"
+    return (best, name) if best is not None else None
+
+
+def _push_fern(f: Fern, c, rad: float, prev):
+    dx, dy = c[0] - f.x, c[1] - f.y
+    d = math.hypot(dx, dy)
+    if d < FERN_STALK_R + rad and c[2] < f.z:
+        k = (FERN_STALK_R + rad - d) / max(d, 1e-9)
+        v = (dx * k, dy * k, 0.0) if d > 1e-9 else (FERN_STALK_R + rad, 0.0, 0.0)
+        return v, "fern_stalk"
+    zl = leaf_z(f, c[0], c[1])
+    if zl is None or zl < LEAF_MIN_Z:
+        return None
+    gap = c[2] - zl
+    th = LEAF_HALF + rad
+    if abs(gap) >= th:
+        return None
+    above = gap >= 0.0
+    if prev is not None:  # stay on the side it came from (a thin blade is never crossed)
+        zp = leaf_z(f, prev[0], prev[1])
+        if zp is not None:
+            above = prev[2] >= zp
+    return (0.0, 0.0, (th - gap) if above else (-th - gap)), "fern_leaf"
+
+
+def _n2(v) -> float:
+    return v[0] * v[0] + v[1] * v[1] + v[2] * v[2]
 
 
 # ---- segment tests -----------------------------------------------------------------------

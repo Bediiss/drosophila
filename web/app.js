@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { W, buildWorld, buildSky, setTimeOfDay, makeFly, poseFly, makeSpider, poseSpider, makeBird, poseBird,
-  animateWorld } from "./scene.js";
+  animateWorld, rimHeight, insideProp } from "./scene.js";
 import { HUD } from "./hud.js";
 import { Perf } from "./perf.js";
 import { Interp } from "./interp.js";
@@ -24,13 +24,14 @@ camera.position.set(14, 9, 16);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.minDistance = 3;
-controls.maxDistance = 900;
+controls.maxDistance = 340; // zoomed out, the whole clearing and its rim; no further
+const CAM_R_MAX = 260, TARGET_R_MAX = 115; // the orbit stays over the open clearing and its rim
 controls.maxPolarAngle = THREE.MathUtils.degToRad(84); // never look up from below the ground
 const eyeCam = new THREE.PerspectiveCamera(110, 300 / 190, 0.05, 2000);
 
 const env = buildSky(scene);
 env.scene = scene;
-let world = null, hud = null, fly = null, spider = null, bird = null, frame = null;
+let world = null, hud = null, fly = null, spider = null, bird = null, frame = null, arena = null;
 let camMode = "follow", pip = true, lastFly = new THREE.Vector3(), camReady = false;
 // Gate 2 macro framing: the follow camera sits close to the fly; during a strike it eases to
 // an over-the-shoulder view (behind the fly, opposite the predator) so both read in frame,
@@ -61,6 +62,7 @@ ws.onmessage = (ev) => {
   const parseMs = performance.now() - tParse;
   if (m.type === "init") {
     document.getElementById("conn").style.display = "none";
+    arena = m.arena;
     world = buildWorld(scene, m.arena);
     hud = new HUD(m);
     fly = makeFly(); spider = makeSpider(); bird = makeBird();
@@ -121,6 +123,27 @@ function setCam(m) {
     controls.target.copy(p);
     camera.position.copy(p).add(CAM_OFFSET);
   }
+}
+
+// ---- Gate 2.5: camera clear of the props ----------------------------------------------------
+const camInside = (v, m) => arena && insideProp(arena, v.x, -v.z, v.y, m); // three.js -> world
+function sightClear(a, b) {
+  const q = new THREE.Vector3();
+  for (let k = 1; k <= 10; k++) if (camInside(q.lerpVectors(a, b, k / 10), 0.8)) return false;
+  return true;
+}
+// over-the-shoulder strike view: behind the fly (opposite the predator), turned or raised until
+// neither the camera nor its line to the fly is inside a cap, a stem, a rock or a blade
+const UP = new THREE.Vector3(0, 1, 0);
+function shoulderView(fp, away) {
+  for (const up of [CAM_UP, CAM_UP + 6]) {
+    for (const da of [0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6]) {
+      const c = fp.clone().addScaledVector(away.clone().applyAxisAngle(UP, da), CAM_DIST);
+      c.y += up;
+      if (!camInside(c, 1.5) && sightClear(fp, c)) return c;
+    }
+  }
+  return fp.clone().add(new THREE.Vector3(0, CAM_DIST + CAM_UP, 0)); // from straight above
 }
 
 // the striking predator (spider crouched or lunging, bird diving), for the framing
@@ -203,8 +226,7 @@ function animate(now) {
         const away = fp.clone().sub(thr).setY(0);
         if (away.lengthSq() > 1e-6) {
           away.normalize();
-          const want = fp.clone().addScaledVector(away, CAM_DIST).add(new THREE.Vector3(0, CAM_UP, 0));
-          camera.position.lerp(want, 1 - Math.exp(-3 * dtWall));
+          camera.position.lerp(shoulderView(fp, away), 1 - Math.exp(-3 * dtWall));
         }
         const toThr = thr.clone().sub(fp);
         lookAt.addScaledVector(toThr, Math.min(0.3, 4 / Math.max(toThr.length(), 1e-6)));
@@ -228,9 +250,16 @@ function animate(now) {
     $("v-dive").textContent = `${f.dive_rv} ms (${(14 / f.dive_rv).toFixed(2)} m/s)`;
   }
   controls.update();
-  // hard floor: the camera never dips under the ground (or into a low perch's top)
-  const floor = 1.5 + (frame && camMode === "follow" ? Math.max(0, frame.fly.p[2] - 2) : 0);
+  // the orbit stays over the open clearing (target inside it, camera over it or its rim)
+  const tr = Math.hypot(controls.target.x, controls.target.z);
+  if (tr > TARGET_R_MAX) { controls.target.x *= TARGET_R_MAX / tr; controls.target.z *= TARGET_R_MAX / tr; }
+  const cr = Math.hypot(camera.position.x, camera.position.z);
+  if (cr > CAM_R_MAX) { camera.position.x *= CAM_R_MAX / cr; camera.position.z *= CAM_R_MAX / cr; }
+  // hard floor: the camera never dips under the ground, the rim or a low perch's top
+  const floor = Math.max(1.5, rimHeight(Math.min(cr, CAM_R_MAX)) + 2)
+    + (frame && camMode === "follow" ? Math.max(0, frame.fly.p[2] - 2) : 0);
   if (camera.position.y < floor) camera.position.y = floor;
+  for (let k = 0; k < 40 && camInside(camera.position, 0.8); k++) camera.position.y += 0.5; // out of a prop
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, w, h);
