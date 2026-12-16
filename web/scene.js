@@ -51,10 +51,45 @@ export function insideProp(a, x, y, z, m) {
   return false;
 }
 
-export function buildWorld(scene, arena) {
+// Gate 3: a soft fresnel rim on the creatures so their silhouettes read against the ground,
+// fog and sky; one shared uniform pair, tuned per time of day in setTimeOfDay
+export const RIM = { color: { value: new THREE.Color(0xbfd8ff) }, strength: { value: 0.35 } };
+function withRim(mat) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.rimColor = RIM.color;
+    sh.uniforms.rimStrength = RIM.strength;
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform vec3 rimColor;\nuniform float rimStrength;")
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n"
+        + "totalEmissiveRadiance += rimColor * rimStrength * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);");
+  };
+  mat.customProgramCacheKey = () => "rim";
+  return mat;
+}
+
+// soft contact-shadow decal (ambient occlusion under a prop or creature), shared geometry
+const DECAL = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
+function contactDecal(T, opacity) {
+  const m = new THREE.Mesh(DECAL, new THREE.MeshBasicMaterial({ map: T.contact, transparent: true, opacity,
+    depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  m.renderOrder = 1;
+  return m;
+}
+
+export function buildWorld(scene, arena, T) {
   const R = rng(11);
   const glowMats = [];
   const glowLights = [];
+  const glowFx = []; // [material, opacity at full night]: halos and ground pools
+  const decalMat = contactDecal(T, 0.55).material; // static props share one material
+  const addDecal = (x, y, rx, ry, op = 1) => {
+    const d = new THREE.Mesh(DECAL, op === 1 ? decalMat : decalMat.clone());
+    if (op !== 1) d.material.opacity = 0.55 * op;
+    d.position.copy(W(x, y, 0.06));
+    d.scale.set(rx, 1, ry);
+    d.renderOrder = 1;
+    scene.add(d);
+  };
 
   // ground: mossy disc with soil patches, wide enough to fade fully into the distance fog
   const gGeo = new THREE.CircleGeometry(1400, 160, 0, Math.PI * 2);
@@ -71,7 +106,9 @@ export function buildWorld(scene, arena) {
     col.push(c.r, c.g, c.b);
   }
   gGeo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-  const ground = new THREE.Mesh(gGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
+  // albedo only: the ground fills the screen, so no bump (three extra taps per pixel on a laptop GPU)
+  const groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, map: T.groundMap });
+  const ground = new THREE.Mesh(gGeo, groundMat);
   ground.receiveShadow = true;
   scene.add(ground);
 
@@ -117,11 +154,13 @@ export function buildWorld(scene, arena) {
   }
   rimGeo.setAttribute("color", new THREE.Float32BufferAttribute(rimCol, 3));
   rimGeo.computeVertexNormals();
-  const rim = new THREE.Mesh(rimGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+  const rim = new THREE.Mesh(rimGeo, groundMat); // same tiled moss as the ground: no seam at the edge
   rim.receiveShadow = true;
   scene.add(rim);
 
-  // rocks: noisy ellipsoids, moss on top
+  // rocks: noisy ellipsoids, moss on top, weathered grain
+  const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, map: T.rockMap,
+    bumpMap: T.rockBump, bumpScale: 2.0 });
   for (const o of arena.rocks) {
     const g = new THREE.IcosahedronGeometry(1, 4);
     const p = g.attributes.position, cols = [];
@@ -135,37 +174,44 @@ export function buildWorld(scene, arena) {
     }
     g.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
     g.computeVertexNormals();
-    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
+    const mesh = new THREE.Mesh(g, rockMat);
     mesh.scale.set(o.rx, o.h, o.ry);
     mesh.position.copy(W(o.x, o.y, 0));
     mesh.castShadow = mesh.receiveShadow = true;
     scene.add(mesh);
+    addDecal(o.x, o.y, o.rx * 1.3, o.ry * 1.3);
   }
 
   // mushrooms
+  const stemMat = new THREE.MeshStandardMaterial({ color: 0xefe6d2, roughness: 0.75 });
+  const redCap = new THREE.MeshStandardMaterial({ color: 0xffffff, map: T.capMap, bumpMap: T.capBump, bumpScale: 1.0,
+    roughness: 0.5 });
+  const redGills = new THREE.MeshStandardMaterial({ color: 0xe6d6b8, map: T.gillMap, side: THREE.DoubleSide, roughness: 1 });
+  const dotMat = new THREE.MeshStandardMaterial({ color: 0xfff6e6, roughness: 0.8 });
   for (const o of arena.mushrooms) {
     const grp = new THREE.Group();
     const stem = new THREE.Mesh(new THREE.CylinderGeometry(o.stem_r * 0.8, o.stem_r * 1.1, o.cap_z + o.cap_th * 0.4, 20),
-      new THREE.MeshStandardMaterial({ color: 0xefe6d2, roughness: 0.7 }));
+      stemMat);
     stem.position.y = (o.cap_z + o.cap_th * 0.4) / 2;
     stem.castShadow = true;
     grp.add(stem);
     const capMat = o.glow
-      ? new THREE.MeshStandardMaterial({ color: 0x5fd6ff, emissive: 0x2ab8ff, emissiveIntensity: 0.0, roughness: 0.45 })
-      : new THREE.MeshStandardMaterial({ color: 0xc8342b, roughness: 0.5 });
+      ? new THREE.MeshStandardMaterial({ color: 0xb8ecf6, map: T.glowMap, emissive: 0x38c4ff, emissiveMap: T.glowEmit,
+        emissiveIntensity: 0.0, roughness: 0.5 })
+      : redCap;
     const cap = new THREE.Mesh(new THREE.SphereGeometry(o.cap_r, 40, 18, 0, Math.PI * 2, 0, Math.PI / 2), capMat);
     cap.scale.y = (o.cap_th * 1.8) / o.cap_r;
     cap.position.y = o.cap_z;
     cap.castShadow = true;
     grp.add(cap);
-    const gills = new THREE.Mesh(new THREE.CircleGeometry(o.cap_r * 0.98, 40),
-      new THREE.MeshStandardMaterial({ color: o.glow ? 0x9fe4ff : 0xd9c7a6, side: THREE.DoubleSide, roughness: 1,
-        emissive: o.glow ? 0x2ab8ff : 0x000000, emissiveIntensity: 0 }));
+    const gills = new THREE.Mesh(new THREE.CircleGeometry(o.cap_r * 0.98, 40), o.glow
+      ? new THREE.MeshStandardMaterial({ color: 0x9fe4ff, map: T.gillMap, side: THREE.DoubleSide, roughness: 1,
+        emissive: 0x4fd0ff, emissiveMap: T.gillMap, emissiveIntensity: 0 })
+      : redGills);
     gills.rotation.x = Math.PI / 2;
     gills.position.y = o.cap_z + 0.05;
     grp.add(gills);
     if (!o.glow) {
-      const dotMat = new THREE.MeshStandardMaterial({ color: 0xfff6e6, roughness: 0.8 });
       for (let i = 0; i < 14; i++) {
         const a = R() * Math.PI * 2, r = Math.sqrt(R()) * o.cap_r * 0.85;
         const yy = o.cap_th * 1.8 * Math.sqrt(Math.max(0, 1 - (r / o.cap_r) ** 2));
@@ -180,14 +226,29 @@ export function buildWorld(scene, arena) {
       light.position.y = o.cap_z - 1;
       grp.add(light);
       glowLights.push(light);
+      // soft additive halo round the cap and a glow pool on the moss (no extra lights)
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.halo, color: 0x5ccfff, transparent: true,
+        opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+      halo.scale.set(o.cap_r * 4.2, o.cap_r * 4.2, 1);
+      halo.position.y = o.cap_z + o.cap_th * 0.5;
+      grp.add(halo);
+      const pool = new THREE.Mesh(DECAL, new THREE.MeshBasicMaterial({ map: T.halo, color: 0x3fb8ff, transparent: true,
+        opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+      pool.scale.set(o.cap_r * 3.2, 1, o.cap_r * 3.2);
+      pool.position.y = 0.09;
+      grp.add(pool);
+      glowFx.push([halo.material, 0.42], [pool.material, 0.5]);
     }
     grp.position.copy(W(o.x, o.y, 0));
     scene.add(grp);
+    addDecal(o.x, o.y, o.stem_r * 3.2, o.stem_r * 3.2);
   }
 
   // fern leaves: arched, serrated blades (they sway in the wind)
   const ferns = [];
-  const fernMat = new THREE.MeshStandardMaterial({ color: 0x3f8f3a, side: THREE.DoubleSide, roughness: 0.7 });
+  const fernMat = new THREE.MeshStandardMaterial({ color: 0x4a9440, map: T.fernMap, bumpMap: T.fernBump, bumpScale: 0.8,
+    side: THREE.DoubleSide, roughness: 0.65 });
+  const stalkMat = new THREE.MeshStandardMaterial({ color: 0x3c7a34, roughness: 0.7 });
   for (const f of arena.ferns) {
     const g = new THREE.PlaneGeometry(2 * f.length, 2 * f.width, 40, 8);
     const p = g.attributes.position;
@@ -207,13 +268,16 @@ export function buildWorld(scene, arena) {
     leaf.castShadow = leaf.receiveShadow = true;
     scene.add(holder);
     ferns.push({ holder, base: f.yaw, phase: R() * 6.28 });
-    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.6, f.z, 8), fernMat);
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.6, f.z, 8), stalkMat);
     stalk.position.copy(W(f.x, f.y, f.z / 2));
+    stalk.castShadow = true;
     scene.add(stalk);
+    addDecal(f.x, f.y, 2.2, 2.2, 0.7);
   }
 
   // food: berries
-  const berryMat = new THREE.MeshStandardMaterial({ color: 0x8a1f4d, roughness: 0.3, metalness: 0.1 });
+  const berryMat = new THREE.MeshStandardMaterial({ color: 0x8a1f4d, roughness: 0.34, metalness: 0.05,
+    bumpMap: T.rockBump, bumpScale: 0.35 }); // a faintly dimpled skin, not plastic
   for (const [x, y] of arena.food) {
     for (let i = 0; i < 3; i++) {
       const b = new THREE.Mesh(new THREE.SphereGeometry(1.0 + R() * 0.5, 14, 10), berryMat);
@@ -221,6 +285,7 @@ export function buildWorld(scene, arena) {
       b.castShadow = true;
       scene.add(b);
     }
+    addDecal(x, y, 4, 4, 0.7);
   }
 
   // fireflies
@@ -231,7 +296,7 @@ export function buildWorld(scene, arena) {
     ffPos.set([r * Math.cos(a), 8 + R() * 40, r * Math.sin(a)], i * 3);
   }
   ffGeo.setAttribute("position", new THREE.BufferAttribute(ffPos, 3));
-  const fireflies = new THREE.Points(ffGeo, new THREE.PointsMaterial({ color: 0xfff27a, size: 1.6,
+  const fireflies = new THREE.Points(ffGeo, new THREE.PointsMaterial({ color: 0xfff27a, size: 1.6, map: T.dot,
     transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
   scene.add(fireflies);
 
@@ -243,10 +308,10 @@ export function buildWorld(scene, arena) {
     spPos.set([r * Math.cos(a), R() * 60, r * Math.sin(a)], i * 3);
   }
   spGeo.setAttribute("position", new THREE.BufferAttribute(spPos, 3));
-  const spores = new THREE.Points(spGeo, new THREE.PointsMaterial({ color: 0xb9ffd8, size: 0.7,
+  const spores = new THREE.Points(spGeo, new THREE.PointsMaterial({ color: 0xb9ffd8, size: 0.7, map: T.dot,
     transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
   scene.add(spores);
-  return { glowMats, glowLights, fireflies, ferns, spores };
+  return { glowMats, glowLights, glowFx, fireflies, ferns, spores };
 }
 
 /** Wind sway, drifting fireflies, rising spores, breathing glow (cheap per-frame updates). */
@@ -292,9 +357,15 @@ function radialTexture() {
 export function buildSky(scene) {
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false,
-    uniforms: { top: { value: new THREE.Color() }, bottom: { value: new THREE.Color() } },
+    uniforms: { top: { value: new THREE.Color() }, bottom: { value: new THREE.Color() },
+      sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color() } },
     vertexShader: "varying vec3 vP; void main(){ vP = (modelMatrix*vec4(position,1.)).xyz; gl_Position = projectionMatrix*viewMatrix*vec4(vP,1.); }",
-    fragmentShader: "uniform vec3 top; uniform vec3 bottom; varying vec3 vP; void main(){ float h = normalize(vP).y*.5+.5; gl_FragColor = vec4(mix(bottom, top, smoothstep(.45,.9,h)),1.); }",
+    // the horizon colour is exactly the fog colour, so the far ground melts into the sky; a soft
+    // sun glow warms the low sky at dusk
+    fragmentShader: "uniform vec3 top; uniform vec3 bottom; uniform vec3 sunDir; uniform vec3 sunCol; varying vec3 vP;"
+      + "void main(){ vec3 d = normalize(vP); vec3 c = mix(bottom, top, smoothstep(0.0, 0.62, d.y));"
+      + "float s = max(dot(d, sunDir), 0.); c += sunCol * (0.9 * pow(s, 90.) + 0.28 * pow(s, 7.)) * smoothstep(-0.05, 0.08, d.y);"
+      + "gl_FragColor = vec4(c, 1.); }",
   });
   const sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), skyMat);
   scene.add(sky);
@@ -305,8 +376,8 @@ export function buildSky(scene) {
   sun.shadow.mapSize.set(2048, 2048);
   const sc = sun.shadow.camera;
   sc.left = sc.bottom = -170; sc.right = sc.top = 170; sc.near = 10; sc.far = 900;
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.3;
+  sun.shadow.bias = -0.0002;
+  sun.shadow.normalBias = 0.12;
   scene.add(sun, sun.target);
   const moon = new THREE.DirectionalLight(0x8fb2ff, 0.0);
   scene.add(moon, moon.target);
@@ -320,10 +391,10 @@ export function buildSky(scene) {
     stPos.push(1350 * Math.sin(ph) * Math.cos(th), 1350 * Math.cos(ph) + 40, 1350 * Math.sin(ph) * Math.sin(th));
   }
   stGeo.setAttribute("position", new THREE.Float32BufferAttribute(stPos, 3));
-  const stars = new THREE.Points(stGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 2.2,
+  const glowTex = radialTexture();
+  const stars = new THREE.Points(stGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 2.6, map: glowTex,
     sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false }));
   scene.add(stars);
-  const glowTex = radialTexture();
   const moonDisc = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xf4f1ff,
     transparent: true, opacity: 0, depthWrite: false, fog: false }));
   moonDisc.scale.set(90, 90, 1);
@@ -334,36 +405,73 @@ export function buildSky(scene) {
   return { skyMat, hemi, sun, moon, stars, moonDisc, moonHalo };
 }
 
-export function setTimeOfDay(env, world, tod, target) {
+// Gate 3: one palette for day, golden dusk and cool moonlight; it drives the sky, the fog, the
+// hemisphere light, the key/fill lights, the creature rim and the exposure together
+const PAL = {
+  day: { top: 0x3d78c4, hor: 0xb4cfd6, hemiSky: 0xd6ebff, hemiGnd: 0x3d4a25, hemi: 0.72, key: 0xfff1dc, keyI: 2.5,
+    fill: 0x9cc4ff, fillI: 0.25, rim: 0xe8f4ff, rimI: 0.22, exposure: 0.95 },
+  dusk: { top: 0x34477e, hor: 0xf0a067, hemiSky: 0xffc39a, hemiGnd: 0x3b2b1d, hemi: 0.5, key: 0xff9850, keyI: 2.1,
+    fill: 0x6f86d8, fillI: 0.38, rim: 0xffc890, rimI: 0.35, exposure: 1.05 },
+  night: { top: 0x040915, hor: 0x0f1c2e, hemiSky: 0x4a6a9c, hemiGnd: 0x0a120d, hemi: 0.26, key: 0x9fbaff, keyI: 0.7,
+    fill: 0x6c8cff, fillI: 0.12, rim: 0x8fb4ff, rimI: 0.45, exposure: 1.3 },
+};
+const _a = new THREE.Color(), _b = new THREE.Color();
+function mixPal(k, day, dusk, out) {
+  out.set(PAL.night[k]).lerp(_a.set(PAL.day[k]), day);
+  return out.lerp(_b.set(PAL.dusk[k]), dusk);
+}
+const mixNum = (k, day, dusk) => {
+  const v = PAL.night[k] + (PAL.day[k] - PAL.night[k]) * day;
+  return v + (PAL.dusk[k] - v) * dusk;
+};
+const _sun = new THREE.Vector3(), _moon = new THREE.Vector3(), _key = new THREE.Vector3();
+
+/** extent: half-width (mm) of the shadow frustum round the target; tighter = crisper shadows. */
+export function setTimeOfDay(env, world, tod, target, extent = 170) {
   const elev = -Math.cos(2 * Math.PI * tod); // -1 midnight .. 1 noon
   const az = 2 * Math.PI * tod;
   const day = THREE.MathUtils.smoothstep(elev, -0.15, 0.25);
-  const dusk = Math.exp(-((elev - 0.02) ** 2) / 0.012);
-  const sunDir = new THREE.Vector3(Math.cos(az) * Math.sqrt(1 - elev * elev), Math.max(elev, 0.05), Math.sin(az) * 0.6);
-  env.sun.position.copy(target).addScaledVector(sunDir.normalize(), 400);
-  env.sun.target.position.copy(target);
-  env.sun.intensity = 2.6 * day;
-  env.sun.color.setHSL(0.09 + 0.04 * day, 0.6 + 0.3 * dusk, 0.75 + 0.15 * day);
-  env.moon.position.copy(target).add(new THREE.Vector3(-150, 300, 120));
-  env.moon.target.position.copy(target);
-  env.moon.intensity = 0.35 * (1 - day);
-  env.hemi.intensity = 0.18 + 0.55 * day;
-  const top = new THREE.Color().setHSL(0.6, 0.55, 0.06 + 0.5 * day);
-  const bottom = new THREE.Color().setHSL(0.08 + 0.5 * day * 0.1, 0.5, 0.08 + 0.45 * day).lerp(new THREE.Color(0xff9a55), 0.6 * dusk);
-  env.skyMat.uniforms.top.value.copy(top);
-  env.skyMat.uniforms.bottom.value.copy(bottom);
-  env.scene.fog.color.copy(bottom);
+  const dusk = 0.85 * Math.exp(-((elev - 0.02) ** 2) / 0.012);
   const night = 1 - day;
-  for (const m of world.glowMats) m.emissiveIntensity = 0.15 + 1.6 * night;
-  for (const l of world.glowLights) l.intensity = 900 * night;
+  _sun.set(Math.cos(az) * Math.sqrt(1 - elev * elev), Math.max(elev, 0.05), Math.sin(az) * 0.6).normalize();
+  _moon.set(-Math.cos(az), Math.max(0.15, -elev * 0.8 + 0.3), -Math.sin(az) * 0.6).normalize();
+  // key light (the shadow caster): the sun by day, low and warm at dusk, the moon at night
+  _key.copy(_moon).lerp(_sun, day).normalize();
+  env.sun.position.copy(target).addScaledVector(_key, 400);
+  env.sun.target.position.copy(target);
+  mixPal("key", day, dusk, env.sun.color);
+  env.sun.intensity = mixNum("keyI", day, dusk);
+  const sc = env.sun.shadow.camera;
+  if (sc.right !== extent) {
+    sc.left = sc.bottom = -extent; sc.right = sc.top = extent;
+    sc.updateProjectionMatrix();
+  }
+  // fill: cool light from the side opposite the key (never casts shadows)
+  env.moon.position.copy(target).add(new THREE.Vector3(-_key.x * 300, 220, -_key.z * 300));
+  env.moon.target.position.copy(target);
+  mixPal("fill", day, dusk, env.moon.color);
+  env.moon.intensity = mixNum("fillI", day, dusk);
+  mixPal("hemiSky", day, dusk, env.hemi.color);
+  mixPal("hemiGnd", day, dusk, env.hemi.groundColor);
+  env.hemi.intensity = mixNum("hemi", day, dusk);
+  const u = env.skyMat.uniforms;
+  mixPal("top", day, dusk, u.top.value);
+  mixPal("hor", day, dusk, u.bottom.value);
+  env.scene.fog.color.copy(u.bottom.value);
+  u.sunDir.value.copy(_sun);
+  u.sunCol.value.set(0xffb070).multiplyScalar(Math.max(dusk, 0.25 * day));
+  mixPal("rim", day, dusk, RIM.color.value);
+  RIM.strength.value = mixNum("rimI", day, dusk);
+  for (const m of world.glowMats) m.emissiveIntensity = 0.12 + 1.05 * night;
+  for (const l of world.glowLights) l.intensity = 700 * night;
+  for (const [m, op] of world.glowFx) m.opacity = op * night;
   world.fireflies.material.opacity = 0.9 * night;
   env.stars.material.opacity = 0.9 * THREE.MathUtils.smoothstep(night, 0.3, 1.0);
-  const mdir = new THREE.Vector3(-Math.cos(az), Math.max(0.15, -elev * 0.8 + 0.3), -Math.sin(az) * 0.6).normalize();
-  env.moonDisc.position.copy(mdir).multiplyScalar(1250);
+  env.moonDisc.position.copy(_moon).multiplyScalar(1250);
   env.moonHalo.position.copy(env.moonDisc.position);
   env.moonDisc.material.opacity = 0.95 * night;
   env.moonHalo.material.opacity = 0.35 * night;
-  return { day, night };
+  return { day, night, exposure: mixNum("exposure", day, dusk) };
 }
 
 // ---- creatures ----------------------------------------------------------------------------
@@ -373,23 +481,28 @@ function seg(len, r, mat) {
   return new THREE.Mesh(g, mat);
 }
 
-export function makeFly() {
+export function makeFly(T) {
   // built facing +x (local), y up
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  const chit = new THREE.MeshStandardMaterial({ color: 0x9a6b3c, roughness: 0.55 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x2b2118, roughness: 0.6 });
-  const thorax = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), chit);
+  const chit = withRim(new THREE.MeshStandardMaterial({ color: 0xa06d3a, roughness: 0.5 }));
+  const dark = new THREE.MeshStandardMaterial({ color: 0x241b14, roughness: 0.55 });
+  // a subtle oil-film sheen on the thorax (Drosophila's thorax is matte-bronze with a faint lustre)
+  const thoraxMat = withRim(new THREE.MeshPhysicalMaterial({ color: 0x8a5a2e, roughness: 0.38, clearcoat: 0.5,
+    clearcoatRoughness: 0.25, iridescence: 0.45, iridescenceIOR: 1.45, iridescenceThicknessRange: [250, 520] }));
+  const thorax = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), thoraxMat);
   thorax.scale.set(0.55, 0.42, 0.45);
   thorax.position.y = 0.95;
   body.add(thorax);
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 20, 14), chit);
   head.position.set(0.72, 1.05, 0);
   body.add(head);
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0xc0151b, roughness: 0.35, metalness: 0.1 });
+  // faceted red compound eyes: hexagonal ommatidia in the albedo and bump, a glossy cornea
+  const eyeMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: T.eyeMap, bumpMap: T.eyeBump, bumpScale: 1.5,
+    roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.12, emissive: 0x3a0303 });
   for (const s of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.22, 18, 12), eyeMat);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.22, 24, 16), eyeMat);
     eye.position.set(0.78, 1.08, 0.2 * s);
     eye.scale.set(0.8, 1.0, 0.8);
     body.add(eye);
@@ -408,8 +521,12 @@ export function makeFly() {
   // wings
   const wShape = new THREE.Shape();
   wShape.absellipse(0.75, 0, 0.75, 0.28, 0, Math.PI * 2, false, 0);
-  const wMat = new THREE.MeshPhysicalMaterial({ color: 0xdfe9ff, transparent: true, opacity: 0.35,
-    roughness: 0.1, side: THREE.DoubleSide, iridescence: 1, iridescenceIOR: 1.3, depthWrite: false });
+  // wings: clear membrane with dark veins, a crisp specular glint and thin-film colour
+  T.wingMap.repeat.set(1 / 1.5, 1 / 0.56); // ShapeGeometry UVs are the shape's own x, y
+  T.wingMap.offset.set(0, 0.5);
+  const wMat = new THREE.MeshPhysicalMaterial({ color: 0xe6eeff, map: T.wingMap, transparent: true, opacity: 0.35,
+    roughness: 0.04, specularIntensity: 1, side: THREE.DoubleSide, iridescence: 1, iridescenceIOR: 1.3,
+    depthWrite: false });
   const wings = [];
   for (const s of [-1, 1]) {
     const pivot = new THREE.Group();
@@ -454,7 +571,9 @@ export function makeFly() {
     }
   }
   root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  return { root, body, wings, legs, blurs, wMat };
+  const contact = contactDecal(T, 0.6);
+  contact.scale.set(1.9, 1, 1.4);
+  return { root, body, wings, legs, blurs, wMat, contact };
 }
 
 export function poseFly(f, st, tSim) {
@@ -492,13 +611,18 @@ export function poseFly(f, st, tSim) {
   }
 }
 
-export function makeSpider() {
+export function makeSpider(T) {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  const fur = new THREE.MeshStandardMaterial({ color: 0x2a201b, roughness: 0.9 });
-  const mark = new THREE.MeshStandardMaterial({ color: 0xc8762e, roughness: 0.8 });
-  const ceph = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), fur);
+  // glossy chitin carapace, bristly speckled abdomen, banded legs: three distinct surfaces
+  const carapace = withRim(new THREE.MeshStandardMaterial({ color: 0x3a2a1f, roughness: 0.32, metalness: 0.15,
+    bumpMap: T.furBump, bumpScale: 0.4 }));
+  const fur = withRim(new THREE.MeshStandardMaterial({ color: 0x8a7462, map: T.furMap, bumpMap: T.furBump,
+    bumpScale: 1.5, roughness: 0.85 }));
+  const legMat = withRim(new THREE.MeshStandardMaterial({ color: 0xffffff, map: T.legMap, roughness: 0.55 }));
+  const mark = new THREE.MeshStandardMaterial({ color: 0xd9822f, roughness: 0.7 });
+  const ceph = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), carapace);
   ceph.scale.set(2.4, 1.5, 2.0);
   ceph.position.set(0.8, 4.2, 0);
   body.add(ceph);
@@ -521,7 +645,7 @@ export function makeSpider() {
     body.add(e);
   }
   for (const s of [-1, 1]) {
-    const palp = seg(1.6, 0.22, fur);
+    const palp = seg(1.6, 0.22, legMat);
     palp.position.set(3.0, 4.0, 0.5 * s);
     palp.rotation.set(0, 0, 0.9);
     body.add(palp);
@@ -532,10 +656,10 @@ export function makeSpider() {
     for (const s of [-1, 1]) {
       const hip = new THREE.Group();
       hip.position.set(1.4 - i * 0.6, 4.0, 1.2 * s);
-      const fem = seg(6.2, 0.32, fur);
+      const fem = seg(6.2, 0.32, legMat);
       const knee = new THREE.Group();
       knee.position.y = -6.2;
-      const tib = seg(6.8, 0.24, fur);
+      const tib = seg(6.8, 0.24, legMat);
       fem.add(knee);
       knee.add(tib);
       hip.add(fem);
@@ -544,7 +668,9 @@ export function makeSpider() {
     }
   }
   root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  return { root, body, legs, eyeMat };
+  const contact = contactDecal(T, 0.5);
+  contact.scale.set(8, 1, 7);
+  return { root, body, legs, eyeMat, contact };
 }
 
 export function poseSpider(sp, st) {
@@ -575,8 +701,8 @@ export function makeBird() {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  const plum = new THREE.MeshStandardMaterial({ color: 0x3d4652, roughness: 0.8 });
-  const belly = new THREE.MeshStandardMaterial({ color: 0xc9c2b2, roughness: 0.9 });
+  const plum = withRim(new THREE.MeshStandardMaterial({ color: 0x353d48, roughness: 0.75 }));
+  const belly = withRim(new THREE.MeshStandardMaterial({ color: 0xd6cfbf, roughness: 0.9 }));
   const beakMat = new THREE.MeshStandardMaterial({ color: 0xe0a92c, roughness: 0.5 });
   const torso = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), plum);
   torso.scale.set(12, 6.5, 7.5);
@@ -603,7 +729,8 @@ export function makeBird() {
   tail.scale.set(1, 1, 0.35);
   tail.position.set(-15, 0.5, 0);
   body.add(tail);
-  const wingMat = new THREE.MeshStandardMaterial({ color: 0x4a5563, roughness: 0.85, side: THREE.DoubleSide });
+  const wingMat = withRim(new THREE.MeshStandardMaterial({ color: 0x47515f, roughness: 0.8, side: THREE.DoubleSide }));
+  const tipMat = withRim(new THREE.MeshStandardMaterial({ color: 0x1c2027, roughness: 0.7, side: THREE.DoubleSide }));
   const wings = [];
   for (const s of [-1, 1]) {
     const shoulder = new THREE.Group();
@@ -612,7 +739,7 @@ export function makeBird() {
     inner.position.z = 9 * s;
     const elbow = new THREE.Group();
     elbow.position.z = 18 * s;
-    const outer = new THREE.Mesh(new THREE.BoxGeometry(10, 0.6, 20), wingMat);
+    const outer = new THREE.Mesh(new THREE.BoxGeometry(10, 0.6, 20), tipMat); // dark primaries
     outer.position.set(-3, 0, 10 * s);
     outer.rotation.y = 0.35 * s;
     elbow.add(outer);
