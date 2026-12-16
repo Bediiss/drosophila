@@ -225,6 +225,8 @@ class World:
         self.dlmn_idx = set(brain.cells["DLMn"])
         self.stats = {"gf_spikes": 0, "escapes": 0, "caught": 0, "attacks": 0, "swoops": 0}
         self.snaps: list[tuple[float, int, dict]] = []  # (t, dvr count, payload)
+        self._views_key: tuple | None = None  # memo of _views (exact inputs)
+        self._views_val = None
         self._snap_k = 0
         if hasattr(brain, "reseed"):
             brain.reseed(self._snap_seed(0))
@@ -284,13 +286,15 @@ class World:
         )
 
     def _views(self, eye, yaw):
-        """(theta, view) of the spider and of the bird from this eye."""
-        sp = seen_theta(eye, yaw, self.spider.centre, SPIDER_R, self.arena)
-        bd = (
-            seen_theta(eye, yaw, self.bird.p, BIRD_R, self.arena)
-            if self.bird.present
-            else (0.0, "away")
-        )
+        """(theta, view) of the spider and of the bird from this eye. A pure function of the
+        positions: the next step starts where this one ended, so its _perceive reuses this."""
+        c, present = self.spider.centre, self.bird.present
+        key = (*eye, yaw, *c, present, *(self.bird.p if present else ()))
+        if key == self._views_key:
+            return self._views_val
+        sp = seen_theta(eye, yaw, c, SPIDER_R, self.arena)
+        bd = seen_theta(eye, yaw, self.bird.p, BIRD_R, self.arena) if present else (0.0, "away")
+        self._views_key, self._views_val = key, (sp, bd)
         return sp, bd
 
     def _perceive(self) -> None:

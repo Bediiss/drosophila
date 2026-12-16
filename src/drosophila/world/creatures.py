@@ -12,11 +12,21 @@ pre-takeoff postural aiming, Card & Dickinson 2008); every LC4/LPLC2 cell gets o
 from __future__ import annotations
 
 import math
+from collections import deque
 from dataclasses import dataclass, field
 
 import numpy as np
 
 from drosophila.world.arena import Arena
+
+
+class History(deque):
+    """(t, value) samples in time order. Its items are immutable, so a snapshot (deepcopy)
+    copies only the container: a 600 ms history at 0.1 ms ticks is 6,000 items."""
+
+    def __deepcopy__(self, memo):
+        return History(self)
+
 
 G = 9810.0e-6  # mm / ms^2
 EYE_UP = 0.46  # eye above the body point (mm), as the NeuroMechFly standing pose
@@ -102,7 +112,7 @@ class Fly:
     roll: float = 0.0  # bank angle (rad), for the picture
     evading: bool = False  # a non-GF flit away from a threat
     threat: dict | None = None  # what the fly perceives this step (set by the world)
-    alert_hist: list = field(default_factory=list)  # (t, theta) of the watched threat
+    alert_hist: History = field(default_factory=History)  # (t, theta) of the watched threat
     leg_phase: float = 0.0
     wings: float = 0.0  # 0 folded, 1 flying
     t_lift: float | None = None
@@ -289,11 +299,12 @@ class Fly:
         th = self.threat["theta"] if self.threat else 0.0
         if m in ("walk", "forage", "idle") and th >= ALERT_DEG:
             self.set("alert", t)
-            self.alert_hist = [(t, th)]
+            self.alert_hist = History([(t, th)])
             self.timer = t
             return
         if m == "alert":
-            self.alert_hist = [(a_t, a_th) for a_t, a_th in self.alert_hist if t - a_t <= 600.0]
+            while self.alert_hist and t - self.alert_hist[0][0] > 600.0:  # t only grows
+                self.alert_hist.popleft()
             self.alert_hist.append((t, th))
             if self.threat is not None:
                 to = self.threat["pos"][:2] - self.p[:2]
