@@ -523,7 +523,7 @@ export function poseSpider(sp, st) {
   }
   const low = crouch || st.mode === "search";
   const bob = amp ? 0.12 * Math.sin(st.leg * Math.PI * 4) : 0;
-  sp.body.position.y = (low ? -1.5 : lunge ? 0.4 : 0) + bob;
+  sp.body.position.y = (low || lunge ? -1.5 : 0) + bob; // the pounce stays low (as the sim)
   sp.body.rotation.z = lunge ? -0.14 : crouch ? 0.08 : 0;
 }
 

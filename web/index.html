@@ -27,6 +27,7 @@
   </svg>
 
   <canvas id="view"></canvas>
+  <div id="fx-bt"></div><div id="fx-pulse"></div>
 
   <div id="status" class="panel">
     <div class="title">Virtual <i>Drosophila</i> &middot; MaleCNS escape circuit</div>
@@ -96,9 +97,9 @@
       <label class="chk" title="Slow the world to 0.05x for 45 ms whenever the Giant Fiber fires"><input type="checkbox" id="c-bullet" checked> auto bullet-time</label>
       <span class="sep"></span>
       <button id="b-attack" class="attack icon" title="Make the spider strike now (A)"><svg><use href="#i-target"/></svg>Spider attack</button>
-      <label class="sl" title="Lunge speed as r/v (spider radius / speed): smaller is faster">lunge r/v <input type="range" id="s-rv" min="8" max="80" step="1" value="30"><span id="v-rv"></span></label>
+      <label class="sl" title="Lunge speed as r/v (radius of the spider's silhouette, legs raised, / speed): smaller is faster">lunge r/v <input type="range" id="s-rv" min="8" max="80" step="1" value="12"><span id="v-rv"></span></label>
       <button id="b-swoop" class="attack icon" title="Make the bird dive now (S)"><svg><use href="#i-dive"/></svg>Air swoop</button>
-      <label class="sl" title="Dive speed as r/v (bird radius / speed): smaller is faster">dive r/v <input type="range" id="s-dive" min="10" max="100" step="1" value="40"><span id="v-dive"></span></label>
+      <label class="sl" title="Dive speed as r/v (radius of the bird's silhouette, wings spread, / speed): smaller is faster">dive r/v <input type="range" id="s-dive" min="8" max="100" step="1" value="12"><span id="v-dive"></span></label>
     </div>
     <canvas id="timeline" width="1600" height="44" title="Last 20 s. Red marks: Giant Fiber spikes. Click or drag to scrub."></canvas>
     <div class="row">

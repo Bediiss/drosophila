@@ -74,3 +74,14 @@ button.icon svg { width: 13px; height: 13px; }
   background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); font-size: 11px; }
 .sw-toggle:has(input:checked) { background: rgba(255, 77, 61, 0.22); border-color: #ff6b5e; }
 button.resume { background: #2c4f7a; border-color: #5a8fd1; }
+
+/* ---- Gate 2: close-call / GF escape / bullet-time feedback (edge vignette, no gimmicks) ---- */
+#fx-bt, #fx-pulse { position: fixed; inset: 0; pointer-events: none; opacity: 0; will-change: opacity; }
+#fx-bt { box-shadow: inset 0 0 120px 24px rgba(110, 160, 255, 0.40); transition: opacity 160ms ease; }
+#fx-bt.on { opacity: 1; }
+#fx-pulse.gf { box-shadow: inset 0 0 0 3px rgba(255, 77, 61, 0.85), inset 0 0 110px 18px rgba(255, 77, 61, 0.35);
+  animation: fx-pulse 900ms ease-out; }
+#fx-pulse.close { box-shadow: inset 0 0 0 2px rgba(255, 190, 80, 0.75), inset 0 0 90px 14px rgba(255, 190, 80, 0.25);
+  animation: fx-pulse 700ms ease-out; }
+@keyframes fx-pulse { 0% { opacity: 1; } 100% { opacity: 0; } }
+.bstatus.close { border-color: #ffbe50; background: rgba(255, 190, 80, 0.22); color: #ffe6b8; }

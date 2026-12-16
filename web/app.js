@@ -32,6 +32,14 @@ const env = buildSky(scene);
 env.scene = scene;
 let world = null, hud = null, fly = null, spider = null, bird = null, frame = null;
 let camMode = "follow", pip = true, lastFly = new THREE.Vector3(), camReady = false;
+// Gate 2 macro framing: the follow camera sits close to the fly; during a strike it eases to
+// an over-the-shoulder view (behind the fly, opposite the predator) so both read in frame,
+// unless the user has just orbited the camera by hand.
+const CAM_OFFSET = new THREE.Vector3(6, 4.2, 7.8), CAM_DIST = 12, CAM_UP = 6;
+let userCamAt = -1e9;
+controls.addEventListener("start", () => { userCamAt = Infinity; });
+controls.addEventListener("end", () => { userCamAt = performance.now(); });
+const lookAt = new THREE.Vector3();
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
@@ -111,9 +119,46 @@ function setCam(m) {
   } else if (fly) {
     const p = fly.root.position;
     controls.target.copy(p);
-    camera.position.copy(p).add(new THREE.Vector3(10, 7, 13));
+    camera.position.copy(p).add(CAM_OFFSET);
   }
 }
+
+// the striking predator (spider crouched or lunging, bird diving), for the framing
+function strikeThreat(f, fp) {
+  let p = null;
+  if (f.spider.mode === "crouch" || f.spider.mode === "lunge") p = W(f.spider.p[0], f.spider.p[1], f.spider.p[2] + 3);
+  else if (f.bird.mode === "dive") p = W(...f.bird.p);
+  return p && p.distanceTo(fp) < 160 ? p : null;
+}
+
+// ---- Gate 2: close-call / escape / bullet-time feedback ---------------------------------------
+// A subtle edge vignette: blue while auto bullet-time slows the world, a red pulse when the GF
+// fires, an amber pulse on a close call (GF at 3 mV or more during a strike, no spike yet).
+const fx = {
+  bt: document.getElementById("fx-bt"), pulse: document.getElementById("fx-pulse"),
+  lastMark: null, strike: false, closeShown: false,
+  fire(kind) {
+    const el = this.pulse;
+    el.className = "";
+    void el.offsetWidth; // restart the animation
+    el.className = kind;
+  },
+  update(f, now) {
+    this.bt.classList.toggle("on", f.mode === "live" && f.eff_speed < f.speed - 1e-6);
+    const marks = f.gf_marks, last = marks.length ? marks[marks.length - 1] : -Infinity;
+    if (this.lastMark !== null && last > this.lastMark && f.mode === "live") this.fire("gf");
+    this.lastMark = last; // null until the first frame: no pulse for spikes already on the page
+    const striking = ["crouch", "lunge"].includes(f.spider.mode) || f.bird.mode === "dive";
+    if (striking && !this.strike) this.closeShown = false;
+    this.strike = striking;
+    const v = f.trace.r.length ? Math.max(f.trace.r[f.trace.r.length - 1], f.trace.l[f.trace.l.length - 1]) : 0;
+    const recentGf = f.t - last < 400;
+    if (striking && !this.closeShown && v >= 3 && !recentGf && f.mode === "live") {
+      this.closeShown = true;
+      this.fire("close");
+    }
+  },
+};
 
 // ---- render loop -------------------------------------------------------------------------
 let lastWall = performance.now(), lastTod = -1;
@@ -152,8 +197,21 @@ function animate(now) {
     if (camMode === "follow") {
       const d = fp.clone().sub(lastFly);
       if (d.length() < 50) camera.position.add(d);
-      controls.target.copy(fp);
+      const thr = strikeThreat(f, fp);
+      lookAt.copy(fp);
+      if (thr && now - userCamAt > 1500) {
+        const away = fp.clone().sub(thr).setY(0);
+        if (away.lengthSq() > 1e-6) {
+          away.normalize();
+          const want = fp.clone().addScaledVector(away, CAM_DIST).add(new THREE.Vector3(0, CAM_UP, 0));
+          camera.position.lerp(want, 1 - Math.exp(-3 * dtWall));
+        }
+        const toThr = thr.clone().sub(fp);
+        lookAt.addScaledVector(toThr, Math.min(0.3, 4 / Math.max(toThr.length(), 1e-6)));
+      }
+      controls.target.copy(lookAt);
     }
+    fx.update(f, now);
     lastFly.copy(fp);
     // fly-eye camera
     const eye = W(f.fly.p[0] + 0.83 * Math.cos(f.fly.yaw), f.fly.p[1] + 0.83 * Math.sin(f.fly.yaw), f.fly.p[2] + 1.1);
@@ -166,8 +224,8 @@ function animate(now) {
     hudMs = performance.now() - tHud;
     if (Math.abs(f.tod - lastTod) > 0.002 && document.activeElement !== $("s-tod")) { $("s-tod").value = f.tod; lastTod = f.tod; }
     $("v-tod").textContent = fmtTod(f.tod);
-    $("v-rv").textContent = `${f.lunge_rv} ms (${(4 / f.lunge_rv).toFixed(2)} m/s)`;
-    $("v-dive").textContent = `${f.dive_rv} ms (${(8 / f.dive_rv).toFixed(2)} m/s)`;
+    $("v-rv").textContent = `${f.lunge_rv} ms (${(8 / f.lunge_rv).toFixed(2)} m/s)`;
+    $("v-dive").textContent = `${f.dive_rv} ms (${(14 / f.dive_rv).toFixed(2)} m/s)`;
   }
   controls.update();
   // hard floor: the camera never dips under the ground (or into a low perch's top)
