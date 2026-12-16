@@ -92,6 +92,7 @@ export class HUD {
     if (fr.theta > 0.5 && (fr.lc4 > 1 || fr.lplc2 > 0.5)) {
       const name = who === "bird" ? "Diving bird" : "Looming spider";
       const note = sil.length ? ` [silenced: ${sil.join(", ")}]` : "";
+      if (v >= 3) return ["close", `CLOSE CALL \u2014 ${name.toLowerCase()} has the Giant Fiber at ${vtxt}, just under its trigger${note}`];
       return ["charge", `${name} \u2014 visual neurons charging the Giant Fiber (${vtxt})${note}`];
     }
     if (fr.fly.mode === "alert" || fr.fly.mode === "evade")

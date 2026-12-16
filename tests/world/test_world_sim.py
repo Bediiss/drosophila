@@ -9,6 +9,7 @@ import pytest
 
 from drosophila.world.arena import Arena, Fern, Mushroom, Rock, default_arena
 from drosophila.world.creatures import (
+    SPIDER_LOOM_R,
     SPIDER_R,
     TAKEOFF_ELEV,
     TAKEOFF_SPEED,
@@ -85,7 +86,7 @@ def test_escape_launch_is_the_calibrated_arc_away_from_the_threat():
 
 def test_spider_lunge_speed_follows_r_over_v():
     s = Spider(lunge_rv_ms=20.0)
-    assert s.lunge_speed == pytest.approx(SPIDER_R / 20.0)
+    assert s.lunge_speed == pytest.approx(SPIDER_LOOM_R / 20.0)  # r/v of the silhouette
 
 
 def test_dvr_ring_window_and_gf_marks():
