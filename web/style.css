@@ -65,3 +65,12 @@ button.icon svg { width: 13px; height: 13px; }
 .bstatus.caught { border-color: #9a9a9a; background: rgba(160, 160, 160, 0.16); }
 .linkbtn { background: none; border: none; color: #8fc7ff; padding: 2px 0; text-decoration: underline; }
 .mono { font-variant-numeric: tabular-nums; }
+
+/* ---- Step 2 ---- */
+.tag.bird { background: rgba(140, 170, 255, 0.18); color: #b6c8ff; }
+.state.vigil { color: #ffd27a; }
+.switches { display: flex; gap: 6px; flex-wrap: wrap; margin: 2px 0 6px; }
+.sw-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 6px;
+  background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); font-size: 11px; }
+.sw-toggle:has(input:checked) { background: rgba(255, 77, 61, 0.22); border-color: #ff6b5e; }
+button.resume { background: #2c4f7a; border-color: #5a8fd1; }

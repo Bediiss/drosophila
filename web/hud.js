@@ -78,14 +78,29 @@ export class HUD {
     const sinceGf = fr.t - lastGf;
     const v = fr.trace.r.length ? Math.max(fr.trace.r[fr.trace.r.length - 1], fr.trace.l[fr.trace.l.length - 1]) : 0;
     const vtxt = `${v.toFixed(1)} / ${this.thr.toFixed(1)} mV`;
-    if (fr.fly.mode === "caught") return ["caught", "Caught \u2014 the predator struck before the Giant Fiber reached its 4 mV trigger"];
-    if (sinceGf >= 0 && sinceGf < 400) return ["fire", "GIANT FIBER FIRED (4 mV) \u2014 jump legs and wing muscles triggered: escape!"];
+    const who = fr.threat === "bird" ? "bird" : "spider";
+    const sil = fr.silenced || [];
+    if (fr.fly.mode === "caught") {
+      const ev = [...fr.events].reverse().find((e) => e[1].startsWith("caught"));
+      const by = ev ? ev[1].replace("caught by the ", "") : "predator";
+      return ["caught", `Caught by the ${by} \u2014 it struck before the Giant Fiber reached its 4 mV trigger`];
+    }
+    if (sinceGf >= 0 && sinceGf < 400) {
+      if (sil.includes("GF")) return ["fire", "Giant Fiber spiked, but it is SILENCED: the jump legs and wings never got the command"];
+      return ["fire", "GIANT FIBER FIRED (4 mV) \u2014 jump legs and wing muscles triggered: escape!"];
+    }
+    if (fr.theta > 0.5 && (fr.lc4 > 1 || fr.lplc2 > 0.5)) {
+      const name = who === "bird" ? "Diving bird" : "Looming spider";
+      const note = sil.length ? ` [silenced: ${sil.join(", ")}]` : "";
+      return ["charge", `${name} \u2014 visual neurons charging the Giant Fiber (${vtxt})${note}`];
+    }
+    if (fr.fly.mode === "alert" || fr.fly.mode === "evade")
+      return ["watch", `Fly is watching the ${who} (vigilance, not the Giant Fiber) \u2014 ${fr.theta.toFixed(0)}\u00b0 on the eye, not looming`];
     if (fr.view === "blind" && fr.spider.mode !== "patrol") return ["watch", "Threat behind the fly \u2014 in its blind spot, the eyes can't see it"];
-    if (fr.view === "occluded" && ["stalk", "crouch", "lunge", "search"].includes(fr.spider.mode))
+    if (fr.view === "occluded" && (["stalk", "crouch", "lunge", "search"].includes(fr.spider.mode) || fr.bird.mode === "dive"))
       return ["watch", "Threat hidden behind cover \u2014 nothing reaches the eyes"];
-    if (fr.theta > 0.5 && (fr.lc4 > 1 || fr.lplc2 > 0.5))
-      return ["charge", `Looming threat \u2014 visual neurons charging the Giant Fiber (${vtxt})`];
-    if (fr.theta > 0.5) return ["watch", `Spider in view (${fr.theta.toFixed(0)}\u00b0 on the eye) \u2014 not looming, no escape drive`];
+    if (fr.theta > 0.5) return ["watch", `${who === "bird" ? "Bird" : "Spider"} in view (${fr.theta.toFixed(0)}\u00b0 on the eye) \u2014 not looming, no escape drive`];
+    if (fr.bird.mode === "circle") return ["calm", "Calm \u2014 a bird is circling high overhead (too small to loom)"];
     return ["calm", "Calm \u2014 no threat in view"];
   }
 

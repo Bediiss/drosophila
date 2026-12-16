@@ -142,7 +142,8 @@ export function buildWorld(scene, arena) {
     scene.add(grp);
   }
 
-  // fern leaves: arched, serrated blades
+  // fern leaves: arched, serrated blades (they sway in the wind)
+  const ferns = [];
   const fernMat = new THREE.MeshStandardMaterial({ color: 0x3f8f3a, side: THREE.DoubleSide, roughness: 0.7 });
   for (const f of arena.ferns) {
     const g = new THREE.PlaneGeometry(2 * f.length, 2 * f.width, 40, 8);
@@ -162,6 +163,7 @@ export function buildWorld(scene, arena) {
     holder.position.copy(W(f.x, f.y, f.z));
     leaf.castShadow = leaf.receiveShadow = true;
     scene.add(holder);
+    ferns.push({ holder, base: f.yaw, phase: R() * 6.28 });
     const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.6, f.z, 8), fernMat);
     stalk.position.copy(W(f.x, f.y, f.z / 2));
     scene.add(stalk);
@@ -190,7 +192,57 @@ export function buildWorld(scene, arena) {
     transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
   scene.add(fireflies);
 
-  return { glowMats, glowLights, fireflies };
+  // spores: faint motes rising from the moss at dusk and night
+  const spGeo = new THREE.BufferGeometry();
+  const spPos = new Float32Array(160 * 3);
+  for (let i = 0; i < 160; i++) {
+    const a = R() * 6.28, r = Math.sqrt(R()) * 140;
+    spPos.set([r * Math.cos(a), R() * 60, r * Math.sin(a)], i * 3);
+  }
+  spGeo.setAttribute("position", new THREE.BufferAttribute(spPos, 3));
+  const spores = new THREE.Points(spGeo, new THREE.PointsMaterial({ color: 0xb9ffd8, size: 0.7,
+    transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+  scene.add(spores);
+  return { glowMats, glowLights, fireflies, ferns, spores };
+}
+
+/** Wind sway, drifting fireflies, rising spores, breathing glow (cheap per-frame updates). */
+export function animateWorld(world, tWall, night) {
+  for (const f of world.ferns) {
+    f.holder.rotation.y = f.base + 0.05 * Math.sin(tWall * 0.0011 + f.phase);
+    f.holder.rotation.z = 0.035 * Math.sin(tWall * 0.0017 + f.phase * 1.7);
+  }
+  if (night > 0.02) {
+    const ff = world.fireflies.geometry.attributes.position;
+    for (let i = 0; i < ff.count; i++) {
+      ff.setY(i, ff.getY(i) + 0.03 * Math.sin(tWall * 0.001 + i));
+      ff.setX(i, ff.getX(i) + 0.02 * Math.cos(tWall * 0.0007 + i * 1.3));
+    }
+    ff.needsUpdate = true;
+    const sp = world.spores.geometry.attributes.position;
+    for (let i = 0; i < sp.count; i++) {
+      let y = sp.getY(i) + 0.025;
+      if (y > 60) y = 0;
+      sp.setY(i, y);
+    }
+    sp.needsUpdate = true;
+  }
+  world.spores.material.opacity = 0.55 * night;
+  const breathe = 0.85 + 0.15 * Math.sin(tWall * 0.0012);
+  for (const m of world.glowMats) m.emissiveIntensity *= breathe;
+}
+
+function radialTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d");
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0, "rgba(255,255,255,1)");
+  grd.addColorStop(0.35, "rgba(255,255,255,0.85)");
+  grd.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
 }
 
 // ---- lighting / sky -----------------------------------------------------------------------
@@ -216,7 +268,27 @@ export function buildSky(scene) {
   const moon = new THREE.DirectionalLight(0x8fb2ff, 0.0);
   scene.add(moon, moon.target);
   scene.fog = new THREE.Fog(0x9cc6e0, 350, 1300);
-  return { skyMat, hemi, sun, moon };
+  const stGeo = new THREE.BufferGeometry();
+  const stPos = [];
+  const R = rng(5);
+  for (let i = 0; i < 900; i++) {
+    const u = R(), v = R() * 0.95;
+    const th = 2 * Math.PI * u, ph = Math.acos(1 - v);
+    stPos.push(1350 * Math.sin(ph) * Math.cos(th), 1350 * Math.cos(ph) + 40, 1350 * Math.sin(ph) * Math.sin(th));
+  }
+  stGeo.setAttribute("position", new THREE.Float32BufferAttribute(stPos, 3));
+  const stars = new THREE.Points(stGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 2.2,
+    sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+  scene.add(stars);
+  const glowTex = radialTexture();
+  const moonDisc = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xf4f1ff,
+    transparent: true, opacity: 0, depthWrite: false, fog: false }));
+  moonDisc.scale.set(90, 90, 1);
+  const moonHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x7f9cff,
+    transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+  moonHalo.scale.set(420, 420, 1);
+  scene.add(moonDisc, moonHalo);
+  return { skyMat, hemi, sun, moon, stars, moonDisc, moonHalo };
 }
 
 export function setTimeOfDay(env, world, tod, target) {
@@ -242,6 +314,12 @@ export function setTimeOfDay(env, world, tod, target) {
   for (const m of world.glowMats) m.emissiveIntensity = 0.15 + 1.6 * night;
   for (const l of world.glowLights) l.intensity = 900 * night;
   world.fireflies.material.opacity = 0.9 * night;
+  env.stars.material.opacity = 0.9 * THREE.MathUtils.smoothstep(night, 0.3, 1.0);
+  const mdir = new THREE.Vector3(-Math.cos(az), Math.max(0.15, -elev * 0.8 + 0.3), -Math.sin(az) * 0.6).normalize();
+  env.moonDisc.position.copy(mdir).multiplyScalar(1250);
+  env.moonHalo.position.copy(env.moonDisc.position);
+  env.moonDisc.material.opacity = 0.95 * night;
+  env.moonHalo.material.opacity = 0.35 * night;
   return { day, night };
 }
 
@@ -301,6 +379,19 @@ export function makeFly() {
     body.add(pivot);
     wings.push({ pivot, yawer, s });
   }
+  // wing blur: faint fans swept by the beating wings, shown while flying
+  const blurMat = new THREE.MeshBasicMaterial({ color: 0xe8f0ff, transparent: true, opacity: 0.16,
+    side: THREE.DoubleSide, depthWrite: false });
+  const blurs = [];
+  for (const s of [-1, 1]) {
+    const fan = new THREE.Mesh(new THREE.CircleGeometry(1.45, 24, -1.1, 2.2), blurMat);
+    fan.rotation.x = -Math.PI / 2;
+    fan.position.set(0.1, 1.3, 0.12 * s);
+    fan.rotation.z = s > 0 ? Math.PI : 0;
+    fan.visible = false;
+    body.add(fan);
+    blurs.push(fan);
+  }
   // legs: 3 per side
   const legs = [];
   const attach = [0.3, 0.05, -0.2];
@@ -320,7 +411,7 @@ export function makeFly() {
     }
   }
   root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  return { root, body, wings, legs };
+  return { root, body, wings, legs, blurs, wMat };
 }
 
 export function poseFly(f, st, tSim) {
@@ -343,8 +434,11 @@ export function poseFly(f, st, tSim) {
     L.knee.rotation.set(L.s * -kneeBend * 0.5, 0, 0);
   }
   f.body.position.y = mode === "prep" ? 0.35 * leg : 0;
+  const flyingNow = st.wing > 0.5;
+  for (const fan of f.blurs) fan.visible = flyingNow;
+  f.wMat.opacity = flyingNow ? 0.18 : 0.35;
   for (const w of f.wings) {
-    if (st.wing > 0.5) {
+    if (flyingNow) {
       const flap = Math.sin(tSim * 2 * Math.PI * 0.2) * 1.1; // 200 Hz wingbeat (t in ms)
       w.pivot.rotation.set(w.s * (-0.2 + flap), 0, 0);
       w.yawer.rotation.set(0, w.s * -1.2, 0);
@@ -411,20 +505,113 @@ export function makeSpider() {
 }
 
 export function poseSpider(sp, st) {
+  // alternating tetrapod gait: each leg sweeps back on the ground (stance) and lifts forward
+  // (swing); step size scales with how the spider is moving
   const crouch = st.mode === "crouch", lunge = st.mode === "lunge";
+  const amp = { patrol: 1.0, stalk: 0.6, search: 0.8, lunge: 1.35 }[st.mode] || 0;
   for (const L of sp.legs) {
-    const alt = (L.i % 2 === 0 ? 1 : -1) * L.s;
-    const ph = st.leg * Math.PI * 2 + (alt > 0 ? 0 : Math.PI);
-    const moving = st.mode === "patrol" || st.mode === "stalk" || lunge;
-    const swing = moving ? 0.3 * Math.sin(ph) : 0;
-    const lift = moving ? Math.max(0, Math.cos(ph)) * 0.25 : 0;
+    const group = (L.i % 2 === 0) === (L.s > 0) ? 0 : Math.PI;
+    const ph = st.leg * Math.PI * 2 + group + L.i * 0.35;
+    const swingPhase = Math.sin(ph) > 0;
+    const sweep = 0.32 * amp * Math.cos(ph);
+    const lift = swingPhase ? 0.45 * amp * Math.sin(ph) : 0;
     L.hip.rotation.set(0, 0, 0);
-    L.hip.rotateY(L.s * (Math.PI / 2 - L.base * 1.6) + swing * L.s);
-    const raise = crouch ? 0.35 : lunge ? -0.25 : 0;
+    L.hip.rotateY(L.s * (Math.PI / 2 - L.base * 1.6) + sweep * L.s);
+    const raise = crouch ? 0.35 : lunge ? -0.3 : 0;
     L.fem.rotation.set(L.s * (-2.15 - lift - raise), 0, 0);
-    L.knee.rotation.set(L.s * (1.9 + raise * 1.5), 0, 0);
+    L.knee.rotation.set(L.s * (1.9 + raise * 1.5 + 0.6 * lift), 0, 0);
   }
   const low = crouch || st.mode === "search";
-  sp.body.position.y = low ? -1.5 : lunge ? 0.4 : 0;
-  sp.body.rotation.z = lunge ? -0.12 : crouch ? 0.08 : 0;
+  const bob = amp ? 0.12 * Math.sin(st.leg * Math.PI * 4) : 0;
+  sp.body.position.y = (low ? -1.5 : lunge ? 0.4 : 0) + bob;
+  sp.body.rotation.z = lunge ? -0.14 : crouch ? 0.08 : 0;
+}
+
+export function makeBird() {
+  // stylised raptor, built facing +x; body ~25 mm long, wingspan ~80 mm
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  const plum = new THREE.MeshStandardMaterial({ color: 0x3d4652, roughness: 0.8 });
+  const belly = new THREE.MeshStandardMaterial({ color: 0xc9c2b2, roughness: 0.9 });
+  const beakMat = new THREE.MeshStandardMaterial({ color: 0xe0a92c, roughness: 0.5 });
+  const torso = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), plum);
+  torso.scale.set(12, 6.5, 7.5);
+  body.add(torso);
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), belly);
+  chest.scale.set(8, 5, 6);
+  chest.position.set(3, -2, 0);
+  body.add(chest);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(4.6, 20, 14), plum);
+  head.position.set(12, 2.5, 0);
+  body.add(head);
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(1.6, 5, 10), beakMat);
+  beak.rotation.z = -Math.PI / 2;
+  beak.position.set(17.5, 1.6, 0);
+  body.add(beak);
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.1, metalness: 0.5 });
+  for (const s of [-1, 1]) {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 8), eyeMat);
+    e.position.set(14.5, 3.6, 2.6 * s);
+    body.add(e);
+  }
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(5, 12, 4, 1, true), plum);
+  tail.rotation.z = Math.PI / 2;
+  tail.scale.set(1, 1, 0.35);
+  tail.position.set(-15, 0.5, 0);
+  body.add(tail);
+  const wingMat = new THREE.MeshStandardMaterial({ color: 0x4a5563, roughness: 0.85, side: THREE.DoubleSide });
+  const wings = [];
+  for (const s of [-1, 1]) {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(2, 2.5, 4 * s);
+    const inner = new THREE.Mesh(new THREE.BoxGeometry(14, 0.8, 18), wingMat);
+    inner.position.z = 9 * s;
+    const elbow = new THREE.Group();
+    elbow.position.z = 18 * s;
+    const outer = new THREE.Mesh(new THREE.BoxGeometry(10, 0.6, 20), wingMat);
+    outer.position.set(-3, 0, 10 * s);
+    outer.rotation.y = 0.35 * s;
+    elbow.add(outer);
+    shoulder.add(inner, elbow);
+    body.add(shoulder);
+    wings.push({ shoulder, elbow, s });
+  }
+  root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 32), new THREE.MeshBasicMaterial({
+    map: shadowTexture(), transparent: true, opacity: 0.0, depthWrite: false }));
+  shadow.rotation.x = -Math.PI / 2;
+  return { root, body, wings, shadow };
+}
+
+export function poseBird(b, st, night) {
+  const diving = st.mode === "dive";
+  for (const w of b.wings) {
+    let up;
+    if (diving) up = -0.55; // folded back in the stoop
+    else if (st.mode === "circle") up = 0.12 + 0.08 * Math.sin(st.flap * 0.8); // soaring
+    else up = 0.55 * Math.sin(st.flap * Math.PI * 2); // flapping
+    w.shoulder.rotation.set(-w.s * up, diving ? -0.6 * w.s : 0, 0);
+    w.elbow.rotation.set(-w.s * up * 0.6, 0, 0);
+  }
+  b.body.rotation.set(-st.roll, 0, -st.pitch, "YXZ");
+  b.root.visible = st.mode !== "away";
+  b.shadow.visible = st.mode !== "away";
+  const alt = Math.max(1, st.p[2]);
+  const size = 18 + alt * 0.12;
+  b.shadow.scale.set(size, size, 1);
+  b.shadow.material.opacity = (0.55 - Math.min(0.35, alt / 600)) * (1 - 0.8 * night);
+}
+
+function shadowTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d");
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0, "rgba(0,0,0,0.9)");
+  grd.addColorStop(0.6, "rgba(0,0,0,0.45)");
+  grd.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
 }

@@ -32,6 +32,7 @@ TAKEOFF_SPEED, TAKEOFF_ELEV = 418.0e-3, math.radians(65.0)  # mm/ms, M4 body
 FLIGHT_SPEED = 250.0e-3  # mm/ms, escape flight (game)
 CRUISE_SPEED = 150.0e-3  # mm/ms, voluntary flight (game)
 WALK_SPEED = 12.0e-3  # mm/ms
+ALERT_DEG, CALM_DEG, EVADE_DEG = 11.0, 7.0, 15.0  # vigilance thresholds (scripted)
 
 
 def wrap(a: float) -> float:
@@ -54,7 +55,18 @@ def seen_theta(eye, yaw: float, centre, r: float, arena: Arena) -> tuple[float, 
 
 
 # ---- fly ---------------------------------------------------------------------------------
-FLY_MODES = ("walk", "forage", "idle", "rest", "prep", "ballistic", "flight", "caught")
+FLY_MODES = (
+    "walk",
+    "forage",
+    "idle",
+    "rest",
+    "prep",
+    "ballistic",
+    "flight",
+    "caught",
+    "alert",
+    "evade",
+)
 
 
 def fly_label(mode: str, escape: bool, hidden: bool, perched: bool) -> str:
@@ -63,6 +75,10 @@ def fly_label(mode: str, escape: bool, hidden: bool, perched: bool) -> str:
         return "GF Escape Launch"
     if mode == "flight":
         return "GF Escape Flight" if escape else "Voluntary Flight"
+    if mode == "alert":
+        return "Alert \u2014 Watching Threat"
+    if mode == "evade":
+        return "Evading (non-GF)"
     if mode == "rest":
         return "Hiding" if hidden else "Resting"
     if mode == "idle":
@@ -79,7 +95,14 @@ class Fly:
     mode: str = "idle"
     t_mode: float = 0.0  # time the mode started
     goal: np.ndarray | None = None
-    waypoints: list = field(default_factory=list)  # flight path (then goal)
+    waypoints: list = field(default_factory=list)  # unused (kept for older snapshots)
+    path: np.ndarray | None = None  # flight: sampled smooth curve (n, 3)
+    path_len: np.ndarray | None = None  # cumulative arc length along path
+    path_s: float = 0.0  # distance flown along path
+    roll: float = 0.0  # bank angle (rad), for the picture
+    evading: bool = False  # a non-GF flit away from a threat
+    threat: dict | None = None  # what the fly perceives this step (set by the world)
+    alert_hist: list = field(default_factory=list)  # (t, theta) of the watched threat
     leg_phase: float = 0.0
     wings: float = 0.0  # 0 folded, 1 flying
     t_lift: float | None = None
@@ -88,6 +111,7 @@ class Fly:
     escape_dir: float = 0.0
     timer: float = 0.0
     respawn_at: float | None = None
+    caught_by: str = "spider"
     stuck_t: float = 0.0
     stuck_p: np.ndarray = field(default_factory=lambda: np.zeros(3))
     avoid_side: float = 1.0
@@ -102,7 +126,7 @@ class Fly:
 
     @property
     def can_escape(self) -> bool:
-        return self.mode in ("walk", "forage", "idle", "rest")
+        return self.mode in ("walk", "forage", "idle", "rest", "alert", "evade")
 
     def set(self, mode: str, t: float) -> None:
         self.mode, self.t_mode = mode, t
@@ -126,23 +150,71 @@ class Fly:
             self.t_wings = t_spike + TTM_DELAY
 
     # flights -----------------------------------------------------------------------------
-    def fly_to(self, goal, t: float, escape: bool = False) -> None:
-        """Take off (or keep flying) towards goal, arcing over whatever is in between."""
+    def fly_to(self, goal, t: float, escape: bool = False, evading: bool = False) -> None:
+        """Take off (or keep flying) towards goal along a smooth curve: a cubic Bezier that
+        leaves along the current heading (or straight up from rest), arcs over whatever is in
+        between with a sideways bow, and comes down onto the spot from above."""
         goal = np.asarray(goal, float).copy()
-        mid = 0.5 * (self.p + goal)
-        mid[2] = max(self.p[2], goal[2]) + 8.0 + 0.08 * float(np.linalg.norm(goal[:2] - self.p[:2]))
-        above = goal + np.array([0.0, 0.0, 3.0])  # final descent straight down onto the spot
-        self.waypoints = [mid, above, goal]
+        p0 = self.p.copy()
+        span = float(np.linalg.norm(goal[:2] - p0[:2]))
+        lift = max(p0[2], goal[2]) + 6.0 + 0.12 * span
+        fwd = self.v / max(float(np.linalg.norm(self.v)), 1e-9) if np.any(self.v) else None
+        side = np.array([-(goal[1] - p0[1]), goal[0] - p0[0], 0.0]) / max(span, 1e-9)
+        bow = float(self.rng.uniform(-0.35, 0.35)) * span
+        p1 = (
+            p0
+            + (fwd * span * 0.35 if fwd is not None else np.zeros(3))
+            + np.array([0, 0, lift - p0[2]])
+        )
+        p1 = p1 + side * bow + (goal - p0) * 0.2
+        p2 = goal + np.array([0.0, 0.0, max(4.0, 0.5 * (lift - goal[2]))]) + side * bow * 0.4
+        u = np.linspace(0.0, 1.0, 64)[:, None]
+        curve = (
+            ((1 - u) ** 3) * p0
+            + 3 * ((1 - u) ** 2) * u * p1
+            + 3 * (1 - u) * u**2 * p2
+            + u**3 * goal
+        )
+        seg = np.linalg.norm(np.diff(curve, axis=0), axis=1)
+        self.path, self.path_len, self.path_s = curve, np.concatenate([[0.0], np.cumsum(seg)]), 0.0
         self.goal = goal
         self.escape = escape
+        self.evading = evading
         self.set("flight", t)
+
+    def _flight_step(self, t: float, dt: float, arena: Arena, is_day: bool) -> None:
+        total = float(self.path_len[-1])
+        vmax = FLIGHT_SPEED if self.escape else (CRUISE_SPEED * (1.3 if self.evading else 1.0))
+        frac = self.path_s / max(total, 1e-9)
+        # ease in (first 15 %), cruise, slow to a hover over the spot (last 25 %)
+        k = min(1.0, 0.25 + frac / 0.15) * min(1.0, 0.12 + (1.0 - frac) / 0.25)
+        self.path_s = min(total, self.path_s + vmax * k * dt)
+        new = np.array([np.interp(self.path_s, self.path_len, self.path[:, i]) for i in range(3)])
+        vel = (new - self.p) / max(dt, 1e-9)
+        self.p = new
+        if arena.in_rock(self.p):  # skim over a rock's dome, never through it
+            self.p[2] = arena.surface_z(self.p + np.array([0.0, 0.0, 50.0])) + 0.05
+        sp_h = math.hypot(vel[0], vel[1])
+        if sp_h > 1e-4:
+            new_yaw = math.atan2(vel[1], vel[0])
+            yaw_rate = wrap(new_yaw - self.yaw) / max(dt, 1e-9)  # rad/ms
+            self.yaw = new_yaw
+            bank = math.atan2(sp_h * yaw_rate, G)  # coordinated turn: tan(roll) = v w / g
+            self.roll += (max(-0.7, min(0.7, bank)) - self.roll) * min(1.0, dt / 60.0)
+        self.v = vel
+        self.pitch = -math.atan2(vel[2], sp_h + 1e-9)
+        if self.path_s >= total - 1e-6:
+            self.p = self.goal.copy()
+            self.roll = 0.0
+            self._land(t, arena, is_day)
 
     def _land(self, t: float, arena: Arena, is_day: bool) -> None:
         self.p[2] = arena.surface_z(self.p)
         self.v[:] = 0.0
         self.pitch = 0.0
         self.wings = 0.0
-        self.waypoints = []
+        self.path = None
+        self.evading = False
         hidden = arena.sheltered(self.p)
         self.set("rest" if hidden or not is_day else "idle", t)
         self.timer = t + (4000.0 if hidden else float(self.rng.uniform(1500, 4000)))
@@ -160,11 +232,14 @@ class Fly:
         self.timer = t + 3000.0
         self.respawn_at = None
 
-    def step(self, t: float, dt: float, arena: Arena, is_day: bool, spider) -> None:
+    def step(self, t: float, dt: float, arena: Arena, is_day: bool, spider, bird=None) -> None:
         m = self.mode
         if m == "caught":
             self.wings = 0.0
-            self.p = spider.mouth()
+            if self.caught_by == "bird" and bird is not None:
+                self.p = bird.p - np.array([0.0, 0.0, 0.7 * BIRD_R])  # in the talons
+            else:
+                self.p = spider.mouth()
             if self.respawn_at is not None and t >= self.respawn_at:
                 self.respawn(t, arena, spider)
             return
@@ -203,29 +278,46 @@ class Fly:
             return
         if m == "flight":
             self.wings = 1.0
-            target = self.waypoints[0] if self.waypoints else self.goal
-            to = target - self.p
-            dist = float(np.linalg.norm(to))
-            if dist < (1.5 if len(self.waypoints) > 1 else 0.6):
-                if len(self.waypoints) > 1:
-                    self.waypoints.pop(0)
-                    return
-                self.p = self.goal.copy()
-                self._land(t, arena, is_day)
-                return
-            vmax = FLIGHT_SPEED if self.escape else CRUISE_SPEED
-            want = to / dist * vmax * min(1.0, dist / 6.0 + 0.3)
-            self.v = self.v + (want - self.v) * min(1.0, dt / 25.0)
-            self.p = self.p + self.v * dt
-            if arena.in_rock(self.p):  # skim over a rock's dome, never through it
-                self.p[2] = arena.surface_z(self.p + np.array([0.0, 0.0, 50.0])) + 0.05
-            self.yaw = math.atan2(self.v[1], self.v[0])
-            self.pitch = -math.atan2(self.v[2], math.hypot(self.v[0], self.v[1]) + 1e-9)
+            self._flight_step(t, dt, arena, is_day)
             return
         # grounded (or perched) behaviours
         self.wings = 0.0
         self.pitch = 0.0
         perched = self.p[2] > 0.5
+        self.roll = 0.0
+        # vigilance (scripted, not the GF): watch a visible threat, back off from a slow stalk
+        th = self.threat["theta"] if self.threat else 0.0
+        if m in ("walk", "forage", "idle") and th >= ALERT_DEG:
+            self.set("alert", t)
+            self.alert_hist = [(t, th)]
+            self.timer = t
+            return
+        if m == "alert":
+            self.alert_hist = [(a_t, a_th) for a_t, a_th in self.alert_hist if t - a_t <= 600.0]
+            self.alert_hist.append((t, th))
+            if self.threat is not None:
+                to = self.threat["pos"][:2] - self.p[:2]
+                self.yaw += wrap(math.atan2(to[1], to[0]) - self.yaw) * min(1.0, dt / 250.0)
+            if th >= CALM_DEG:
+                self.timer = t  # last time the threat was clearly in view
+            elif t - self.timer > 800.0:
+                self.set("idle", t)
+                self.timer = t + 500.0
+                return
+            growing = th - self.alert_hist[0][1] > 0.5
+            if t - self.t_mode > 1500.0 and th >= EVADE_DEG and growing and self.threat:
+                away = self.p[:2] - self.threat["pos"][:2]
+                away = away / max(float(np.linalg.norm(away)), 1e-9)
+                side = np.array([-away[1], away[0]]) * float(self.rng.choice([-1.0, 1.0]))
+                if self.rng.random() < 0.5 and not perched:  # sidestep away on foot
+                    g = self.p[:2] + 10.0 * away + 6.0 * side
+                    self.goal = arena.free_ground([g[0], g[1], 0.0])
+                    self.set("evade", t)
+                    self._reset_stuck(t)
+                else:  # flit a short hop away
+                    g = self.p[:2] + float(self.rng.uniform(22, 32)) * away + 8.0 * side
+                    self.fly_to(arena.free_ground([g[0], g[1], 0.0]), t, evading=True)
+            return
         if m == "rest" and not is_day and not arena.sheltered(self.p):  # exposed at night
             spot = _nearest(arena.shelter_spots(), self.p)
             if perched:
@@ -292,10 +384,14 @@ class Fly:
                 self.set("idle", t)
                 self.timer = t + float(self.rng.uniform(300, 1500))
             return
-        if m == "walk":
+        if m in ("walk", "evade"):
             to = self.goal[:2] - self.p[:2]
             dist = float(np.linalg.norm(to))
             if dist < 1.0:
+                if m == "evade":  # backed off: stand and see
+                    self.set("idle", t)
+                    self.timer = t + 600.0
+                    return
                 if arena.sheltered(self.p) or not is_day:
                     self.set("rest", t)
                     self.timer = t + 3000.0
@@ -306,7 +402,7 @@ class Fly:
                 return
             desired = self._steer(to / dist, arena)
             self.yaw += wrap(desired - self.yaw) * min(1.0, dt / 120.0)
-            step = WALK_SPEED * dt
+            step = WALK_SPEED * (1.7 if m == "evade" else 1.0) * dt
             self.p = self.p + np.array([math.cos(self.yaw) * step, math.sin(self.yaw) * step, 0.0])
             if arena.in_rock(self.p, margin=0.3):  # never walk into a rock
                 self.p = arena.free_ground(self.p, margin=0.5)
@@ -577,6 +673,174 @@ def _cover_centre(arena: Arena, sid) -> np.ndarray:
 def _cover_radius(arena: Arena, sid) -> float:
     kind, i = sid
     return arena.mushrooms[i].cap_r if kind == "m" else arena.ferns[i].length
+
+
+# ---- bird --------------------------------------------------------------------------------
+BIRD_R = 8.0  # bird body (bounding sphere) radius, mm: what the fly's encoder sees
+BIRD_MODES = ("away", "circle", "dive", "climb", "carry")
+BIRD_LABEL = {
+    "away": "Away",
+    "circle": "Circling Overhead",
+    "dive": "Diving",
+    "climb": "Climbing Away",
+    "carry": "Carrying Prey",
+}
+BIRD_ALT = 150.0  # circling altitude, mm
+
+
+@dataclass
+class Bird:
+    """A stylised aerial predator: away for a while, then circles high over the clearing and
+    now and then dives at an exposed fly. Caps and fern canopies block its view and its dive."""
+
+    p: np.ndarray = field(default_factory=lambda: np.array([0.0, 0.0, 400.0]))
+    v: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    yaw: float = 0.0
+    pitch: float = 0.0
+    roll: float = 0.0
+    mode: str = "away"
+    t_mode: float = 0.0
+    centre: np.ndarray = field(default_factory=lambda: np.zeros(2))
+    radius: float = 80.0
+    ang: float = 0.0
+    next_visit: float = 20000.0
+    leave_at: float = 0.0
+    dive_rv_ms: float = 40.0  # game slider: v = BIRD_R / (r/v)
+    aim: np.ndarray = field(default_factory=lambda: np.zeros(3))
+    dive_left: float = 0.0
+    flap: float = 0.0  # wing phase
+    _seen: bool = False
+    _next_look: float = 0.0
+    rng: np.random.Generator = field(default_factory=lambda: np.random.default_rng(3))
+
+    @property
+    def body(self) -> np.ndarray:  # centre of the body sphere
+        return self.p
+
+    @property
+    def dive_speed(self) -> float:  # mm/ms
+        return BIRD_R / self.dive_rv_ms
+
+    @property
+    def label(self) -> str:
+        return BIRD_LABEL.get(self.mode, self.mode)
+
+    @property
+    def present(self) -> bool:
+        return self.mode != "away"
+
+    def set(self, mode: str, t: float) -> None:
+        self.mode, self.t_mode = mode, t
+
+    def sees(self, fly: Fly, arena: Arena) -> bool:
+        if fly.mode == "caught" or arena.sheltered(fly.p):
+            return False  # caps and leaves hide the fly from above (no peeking from the sky)
+        return not arena.blocked(self.p, fly.p + np.array([0.0, 0.0, 0.6]))
+
+    def swoop_now(self, t: float, fly: Fly) -> None:
+        """Appear high in front of the fly (inside its field of view) and dive at once."""
+        az = fly.yaw + float(self.rng.uniform(-0.6, 0.6))
+        self.p = np.array(
+            [fly.p[0] + 70.0 * math.cos(az), fly.p[1] + 70.0 * math.sin(az), fly.p[2] + 110.0]
+        )
+        self.leave_at = t + 15000.0
+        self._start_dive(t, fly)
+
+    def _start_dive(self, t: float, fly: Fly) -> None:
+        self.aim = fly.p + np.array([0.0, 0.0, 0.6])
+        d = self.aim - self.p
+        dist = float(np.linalg.norm(d))
+        self.v = d / max(dist, 1e-9) * self.dive_speed
+        self.dive_left = dist + 25.0  # aims where the fly was, and carries on past it
+        self.set("dive", t)
+
+    def step(self, t: float, dt: float, fly: Fly, arena: Arena, is_day: bool) -> None:
+        m = self.mode
+        self.flap += dt * (0.03 if m in ("climb", "carry") else 0.008)
+        if m == "away":
+            self.p = np.array([0.0, 0.0, 400.0])
+            if t >= self.next_visit and is_day:
+                self.centre = fly.p[:2] * 0.5 + self.rng.uniform(-20, 20, 2)
+                self.radius = float(self.rng.uniform(60, 95))
+                self.ang = float(self.rng.uniform(0, 2 * math.pi))
+                self.leave_at = t + float(self.rng.uniform(20000, 40000))
+                self.set("circle", t)
+            return
+        if m == "circle":
+            self.ang += 0.12 / self.radius * dt  # 120 mm/s around the circle
+            target = np.array(
+                [
+                    self.centre[0] + self.radius * math.cos(self.ang),
+                    self.centre[1] + self.radius * math.sin(self.ang),
+                    BIRD_ALT,
+                ]
+            )
+            self._glide_to(target, 0.12, dt)
+            if t >= self.leave_at or not is_day:
+                self.set("climb", t)
+                return
+            if t >= self._next_look:
+                self._seen = self.sees(fly, arena)
+                self._next_look = t + 25.0
+                if self._seen and fly.mode != "caught" and self.rng.random() < 0.04:
+                    self._start_dive(t, fly)  # ~ one dive in 25 looks at an exposed fly
+            return
+        if m == "dive":
+            step = min(self.dive_speed * dt, self.dive_left)
+            nxt = self.p + self.v / max(float(np.linalg.norm(self.v)), 1e-9) * step
+            if t >= self._next_look:
+                self._next_look = t + 10.0
+                if arena.blocked(nxt, self.aim) or arena.sheltered(fly.p):
+                    self.set("climb", t)  # cover in the way: pull up
+                    return
+            self.p = nxt
+            if self.p[2] < 3.0:  # never into the ground
+                self.p[2] = 3.0
+            self.dive_left -= step
+            d = self.v / max(float(np.linalg.norm(self.v)), 1e-9)
+            self.yaw = math.atan2(d[1], d[0])
+            self.pitch = -math.asin(max(-1.0, min(1.0, d[2])))
+            if self.dive_left <= 0:
+                self.set("climb", t)
+            return
+        if m in ("climb", "carry"):
+            up = np.array(
+                [
+                    self.p[0] + 40.0 * math.cos(self.yaw),
+                    self.p[1] + 40.0 * math.sin(self.yaw),
+                    BIRD_ALT + 60.0,
+                ]
+            )
+            self._glide_to(up, 0.15, dt)
+            if self.p[2] >= BIRD_ALT + 40.0:
+                if m == "carry" or t >= self.leave_at or not is_day:
+                    self.set("away", t)
+                    self.next_visit = t + float(self.rng.uniform(30000, 70000))
+                else:
+                    self.ang = math.atan2(self.p[1] - self.centre[1], self.p[0] - self.centre[0])
+                    self.set("circle", t)
+
+    def _glide_to(self, target, speed: float, dt: float) -> None:
+        d = target - self.p
+        dist = float(np.linalg.norm(d))
+        want = d / max(dist, 1e-9) * speed
+        old_yaw = self.yaw
+        self.v = self.v + (want - self.v) * min(1.0, dt / 300.0)
+        self.p = self.p + self.v * dt
+        sp_h = math.hypot(self.v[0], self.v[1])
+        if sp_h > 1e-4:
+            self.yaw = math.atan2(self.v[1], self.v[0])
+            rate = wrap(self.yaw - old_yaw) / max(dt, 1e-9)
+            self.roll += (max(-0.8, min(0.8, math.atan2(sp_h * rate, G))) - self.roll) * min(
+                1.0, dt / 200.0
+            )
+        self.pitch = -math.atan2(self.v[2], sp_h + 1e-9)
+
+
+def bird_touching(fly: Fly, bird: Bird) -> bool:
+    return (
+        bird.mode == "dive" and float(np.linalg.norm(fly.p + [0, 0, 0.5] - bird.p)) < BIRD_R + 1.0
+    )
 
 
 def touching(fly: Fly, spider: Spider) -> bool:

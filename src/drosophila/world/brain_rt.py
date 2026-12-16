@@ -369,10 +369,10 @@ class RealtimeBrain:
             self.ek_crow = np.zeros(1, np.int64)
             self.ek_col = np.zeros(0, np.int64)
             ek_val = np.zeros(0)
-        for i in b.circuit.idx(*silence_types) if silence_types else []:
-            val[self.crow[i] : self.crow[i + 1]] = 0.0
-            ek_val[self.ek_crow[i] : self.ek_crow[i + 1]] = 0.0
-        self.val, self.ek_val = val, ek_val
+        self._val0, self._ek0 = val, ek_val  # the frozen weights; never modified
+        self._circuit = b.circuit
+        self.silenced: tuple[str, ...] = ()
+        self.set_silenced(silence_types)
         self.lc4, self.lplc2 = b.circuit.idx("LC4"), b.circuit.idx("LPLC2")
         self.targets = np.array(self.lc4 + self.lplc2, np.int64)
         self.n4 = len(self.lc4)
@@ -399,6 +399,49 @@ class RealtimeBrain:
         self.k_v, self.k_s = enc.k_v, enc.k_s
         self.cells = self._cells(b)
         self.reset(seed)
+
+    # ---- live perturbations, snapshots ---------------------------------------------------------
+    SILENCEABLE = {"GF": (GF_TYPE,), "LC4": ("LC4",), "LPLC2": ("LPLC2",)}
+
+    def set_silenced(self, names) -> None:
+        """Silence cell types live ("GF", "LC4", "LPLC2", or circuit type names): their
+        outgoing chemical and electrical weights are zero (they may still spike, as in M3's
+        silencing experiments). Works on copies; the frozen weights are untouched."""
+        names = tuple(sorted(set(names)))
+        val, ek = self._val0.copy(), self._ek0.copy()
+        types = [tt for nm in names for tt in self.SILENCEABLE.get(nm, (nm,))]
+        for i in self._circuit.idx(*types) if types else []:
+            val[self.crow[i] : self.crow[i + 1]] = 0.0
+            ek[self.ek_crow[i] : self.ek_crow[i + 1]] = 0.0
+        self.val, self.ek_val = val, ek
+        self.silenced = names
+
+    def snapshot(self) -> dict:
+        """The whole dynamic state (for resume-from-rewind). Pair with reseed()."""
+        return {
+            "v": self.v.copy(),
+            "g": self.g.copy(),
+            "last_spike": self.last_spike.copy(),
+            "ring": self.ring.copy(),
+            "bg_i": self.bg_i.copy(),
+            "es": self.es.copy(),
+            "qv": self.qv.copy(),
+            "qs": self.qs.copy(),
+            "step": self.step,
+            "silenced": self.silenced,
+        }
+
+    def restore(self, s: dict) -> None:
+        for k in ("v", "g", "last_spike", "ring", "bg_i", "es", "qv", "qs"):
+            getattr(self, k)[...] = s[k]
+        self.step = s["step"]
+        if s["silenced"] != self.silenced:
+            self.set_silenced(s["silenced"])
+
+    @staticmethod
+    def reseed(seed: int) -> None:
+        """Restart numba's random stream (noise, Poisson inputs) from a known seed."""
+        _seed(int(seed) & 0x7FFFFFFF)
 
     def _cells(self, b) -> dict[str, list[int]]:
         return {name: b.circuit.idx(*types) for name, types in OUT_TYPES.items()}

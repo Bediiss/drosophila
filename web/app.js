@@ -1,7 +1,8 @@
 // Sandbox client: connects to the local brain/world server and renders it.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { W, buildWorld, buildSky, setTimeOfDay, makeFly, poseFly, makeSpider, poseSpider } from "./scene.js";
+import { W, buildWorld, buildSky, setTimeOfDay, makeFly, poseFly, makeSpider, poseSpider, makeBird, poseBird,
+  animateWorld } from "./scene.js";
 import { HUD } from "./hud.js";
 
 const canvas = document.getElementById("view");
@@ -24,7 +25,7 @@ const eyeCam = new THREE.PerspectiveCamera(110, 300 / 190, 0.05, 2000);
 
 const env = buildSky(scene);
 env.scene = scene;
-let world = null, hud = null, fly = null, spider = null, frame = null;
+let world = null, hud = null, fly = null, spider = null, bird = null, frame = null;
 let camMode = "follow", pip = true, lastFly = new THREE.Vector3(), camReady = false;
 
 function resize() {
@@ -47,8 +48,8 @@ ws.onmessage = (ev) => {
     document.getElementById("conn").style.display = "none";
     world = buildWorld(scene, m.arena);
     hud = new HUD(m);
-    fly = makeFly(); spider = makeSpider();
-    scene.add(fly.root, spider.root);
+    fly = makeFly(); spider = makeSpider(); bird = makeBird();
+    scene.add(fly.root, spider.root, bird.root, bird.shadow);
   } else if (m.type === "frame") {
     frame = m;
   }
@@ -62,6 +63,13 @@ $("b-back").onclick = () => send({ cmd: "back", ms: 2000 });
 $("b-gfprev").onclick = () => send({ cmd: "gf_prev" });
 $("b-gfnext").onclick = () => send({ cmd: "gf_next" });
 $("b-attack").onclick = () => send({ cmd: "attack" });
+$("b-swoop").onclick = () => send({ cmd: "swoop" });
+$("b-resume").onclick = () => send({ cmd: "resume" });
+$("s-dive").oninput = (e) => send({ cmd: "dive_rv", value: +e.target.value });
+for (const cb of document.querySelectorAll("[data-sil]")) cb.onchange = () => {
+  const v = {}; for (const x of document.querySelectorAll("[data-sil]")) v[x.dataset.sil] = x.checked;
+  send({ cmd: "silence", value: v });
+};
 $("c-bullet").onchange = (e) => send({ cmd: "auto_bullet", value: e.target.checked });
 $("c-pip").onchange = (e) => { pip = e.target.checked; $("pip").style.display = pip ? "block" : "none"; };
 $("b-details").onclick = () => { const d = $("details"), open = d.style.display === "none";
@@ -79,6 +87,7 @@ window.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT") return;
   if (e.code === "Space") { send({ cmd: "toggle" }); e.preventDefault(); }
   if (e.key === "a") send({ cmd: "attack" });
+  if (e.key === "s") send({ cmd: "swoop" });
   if (e.key === "l") send({ cmd: "live" });
   if (e.key === "ArrowLeft") send({ cmd: "back", ms: e.shiftKey ? 100 : 2000 });
 });
@@ -108,14 +117,21 @@ function animate(now) {
     const fp = W(...f.fly.p), sp = W(...f.spider.p);
     fly.root.position.copy(fp);
     fly.root.rotation.set(0, f.fly.yaw, 0);
-    fly.body.rotation.z = -f.fly.pitch;
+    fly.body.rotation.set(-(f.fly.roll || 0), 0, -f.fly.pitch, "YXZ");
+    if (f.fly.wing > 0.5) fly.root.position.y += 0.18 * Math.sin(now * 0.025); // hover bob
     poseFly(fly, f.fly, f.t);
     fly.root.visible = true;
     spider.root.position.copy(sp);
     spider.root.rotation.set(0, f.spider.yaw, 0);
     poseSpider(spider, f.spider);
+    const bp = W(...f.bird.p);
+    bird.root.position.copy(bp);
+    bird.root.rotation.set(0, f.bird.yaw, 0);
+    bird.shadow.position.set(bp.x, 0.08, bp.z);
     const light = setTimeOfDay(env, world, f.tod, camMode === "follow" ? fp : new THREE.Vector3());
     spider.eyeMat.emissiveIntensity = 0.3 + 2.5 * light.night;
+    poseBird(bird, f.bird, light.night);
+    animateWorld(world, now, light.night);
     if (!camReady) { setCam(camMode); camReady = true; }
     if (camMode === "follow") {
       const d = fp.clone().sub(lastFly);
@@ -133,6 +149,7 @@ function animate(now) {
     if (Math.abs(f.tod - lastTod) > 0.002 && document.activeElement !== $("s-tod")) { $("s-tod").value = f.tod; lastTod = f.tod; }
     $("v-tod").textContent = fmtTod(f.tod);
     $("v-rv").textContent = `${f.lunge_rv} ms (${(4 / f.lunge_rv).toFixed(2)} m/s)`;
+    $("v-dive").textContent = `${f.dive_rv} ms (${(8 / f.dive_rv).toFixed(2)} m/s)`;
   }
   controls.update();
   // hard floor: the camera never dips under the ground (or into a low perch's top)
@@ -168,10 +185,15 @@ function status(f) {
   const fl = $("fly-label");
   fl.textContent = f.fly.label;
   fl.classList.toggle("brain", f.fly.label.startsWith("GF"));
+  fl.classList.toggle("vigil", f.fly.mode === "alert" || f.fly.mode === "evade");
   fl.title = f.fly.label.startsWith("GF") ? "Triggered by the real connectome: Giant Fiber -> jump legs / wing muscles"
+    : f.fly.mode === "alert" || f.fly.mode === "evade" ? "Vigilance: scripted reaction to a visible threat, NOT the Giant Fiber"
     : "Scripted behaviour (not the brain)";
+  $("bird-label").textContent = f.bird.label;
+  $("b-resume").style.display = f.can_resume ? "inline-flex" : "none";
+  for (const x of document.querySelectorAll("[data-sil]")) if (document.activeElement !== x) x.checked = f.silenced.includes(x.dataset.sil);
   $("spider-label").textContent = f.spider.label;
-  $("stats").innerHTML = `escape triggers (GF) ${f.stats.gf_spikes} &middot; escapes ${f.stats.escapes} &middot; caught ${f.stats.caught} &middot; attacks ${f.stats.attacks}`;
+  $("stats").innerHTML = `escape triggers (GF) ${f.stats.gf_spikes} &middot; escapes ${f.stats.escapes} &middot; caught ${f.stats.caught} &middot; attacks ${f.stats.attacks} &middot; swoops ${f.stats.swoops || 0}`;
   $("events").innerHTML = f.events.slice(-3).map(([t, e]) => `${(t / 1000).toFixed(3)} s &nbsp;${e}`).join("<br>");
   if (f.paused !== lastPaused) {
     $("b-play").innerHTML = `<svg><use href="#${f.paused ? "i-play" : "i-pause"}"/></svg>`;

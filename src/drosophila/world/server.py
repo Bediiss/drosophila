@@ -49,6 +49,7 @@ class Runner:
         self.eff_speed = 1.0
         self.realtime_factor = 0.0
         self.running = True
+        self.reset_meter = False
         self.w.gf_callback = self._on_gf
 
     def _on_gf(self, t: float) -> None:
@@ -89,14 +90,15 @@ class Runner:
                     carry = min(carry + wall * 1000.0 * eff, 300.0)  # fall behind gracefully
                     t_start = time.perf_counter()
                     while carry > 0:
-                        e = self.effective_speed()
-                        tick = 0.1 if e <= 0.25 else (1.0 if self.w.busy() else 5.0)
+                        tick = self.w.tick_size()  # from the world's state only (replayable)
                         if carry < tick:
                             break
                         self.w.step(tick)
                         carry -= tick
                         if time.perf_counter() - t_start > 0.03:
                             break  # release the lock for commands and frames; keep the backlog
+            if self.reset_meter:  # the world jumped back in time (resume)
+                win_t0, win_sim, self.reset_meter = now, self.w.t, False
             if now - win_t0 > 1.0:  # achieved world speed over the last second
                 self.realtime_factor = (self.w.t - win_sim) / 1000.0 / (now - win_t0)
                 win_t0, win_sim = now, self.w.t
@@ -137,6 +139,26 @@ class Runner:
                         nxt = [m for m in marks if m > self.playhead + 20.5]
                         self.playhead = (nxt[0] - 20.0) if nxt else span[1]
                 self.playhead = min(max(self.playhead, span[0]), span[1])
+            elif c == "swoop":
+                if self.replay:
+                    self.replay = False
+                self.paused = False
+                w.swoop_now()
+            elif c == "dive_rv":
+                w.bird.dive_rv_ms = float(msg["value"])
+            elif c == "silence":
+                w.brain.set_silenced([k for k, on in msg["value"].items() if on])
+            elif c == "resume" and self.replay and span is not None:
+                # counterfactual: replay the recorded past exactly, then apply today's settings
+                keep = (w.brain.silenced, w.spider.lunge_rv_ms, w.bird.dive_rv_ms)
+                reached = w.resume_from(self.playhead)
+                w.brain.set_silenced(keep[0])
+                w.spider.lunge_rv_ms, w.bird.dive_rv_ms = keep[1], keep[2]
+                w.events.append((reached, "resumed from here"))
+                self.replay = False
+                self.paused = False
+                self.bullet_from = None
+                self.reset_meter = True
             elif c == "attack":
                 if self.replay:
                     self.replay = False
@@ -204,6 +226,9 @@ class Runner:
                 "events": [[round(a, 1), b] for a, b in w.events[-6:]],
                 "stats": w.stats,
                 "lunge_rv": w.spider.lunge_rv_ms,
+                "dive_rv": w.bird.dive_rv_ms,
+                "silenced": list(w.brain.silenced) if hasattr(w.brain, "silenced") else [],
+                "can_resume": bool(w.snaps) and mode == "replay",
                 "clock_rate": w.clock.rate,
             }
         return msg, t
