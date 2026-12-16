@@ -15,6 +15,9 @@ import asyncio
 import contextlib
 import json
 import time
+from collections import defaultdict
+
+import numpy as np
 
 
 async def run(port: int) -> None:
@@ -22,6 +25,8 @@ async def run(port: int) -> None:
 
     async with connect(f"ws://127.0.0.1:{port}/ws", max_size=2**23) as ws:
         await ws.recv()
+        gaps = defaultdict(list)  # frame arrival interval at this client, per phase (ms)
+        last = [None]
 
         async def pump(seconds: float):
             end = time.time() + seconds
@@ -29,6 +34,10 @@ async def run(port: int) -> None:
             while time.time() < end:
                 with contextlib.suppress(TimeoutError):
                     m = json.loads(await asyncio.wait_for(ws.recv(), 0.1))
+                    now = time.perf_counter()
+                    if last[0] is not None and m.get("type") == "frame":
+                        gaps[m.get("phase", "?")].append((now - last[0]) * 1e3)
+                    last[0] = now
             return m
 
         async def cmd(**kw):
@@ -58,6 +67,13 @@ async def run(port: int) -> None:
         await cmd(cmd="telemetry")
         m = await pump(1.0)
         print("GF spikes so far:", m["stats"]["gf_spikes"] if m else "?", flush=True)
+        for ph, g in gaps.items():
+            g = np.array(g[1:])  # drop the first gap after a phase switch
+            print(
+                f"client arrival {ph:6s} n={len(g):5d} p50 {np.median(g):5.1f} "
+                f"p95 {np.percentile(g, 95):6.1f} max {g.max():7.1f} ms",
+                flush=True,
+            )
 
 
 def main() -> None:
