@@ -4,6 +4,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { W, buildWorld, buildSky, setTimeOfDay, makeFly, poseFly, makeSpider, poseSpider, makeBird, poseBird,
   animateWorld, rimHeight, insideProp } from "./scene.js";
 import { HUD } from "./hud.js";
+import { makeTextures } from "./textures.js";
 import { Perf } from "./perf.js";
 import { Interp } from "./interp.js";
 
@@ -63,10 +64,13 @@ ws.onmessage = (ev) => {
   if (m.type === "init") {
     document.getElementById("conn").style.display = "none";
     arena = m.arena;
-    world = buildWorld(scene, m.arena);
+    const tex = makeTextures(renderer.capabilities.getMaxAnisotropy()); // Gate 3: once, shared
+    window.__texMs = tex.ms; window.__texParts = tex.parts;
+    console.log(`[gate3] procedural textures built in ${tex.ms.toFixed(1)} ms`, JSON.stringify(tex.parts));
+    world = buildWorld(scene, m.arena, tex);
     hud = new HUD(m);
-    fly = makeFly(); spider = makeSpider(); bird = makeBird();
-    scene.add(fly.root, spider.root, bird.root, bird.shadow);
+    fly = makeFly(tex); spider = makeSpider(tex); bird = makeBird();
+    scene.add(fly.root, spider.root, bird.root, bird.shadow, fly.contact, spider.contact);
     warmShaders();
   } else if (m.type === "frame") {
     frame = m;
@@ -212,7 +216,17 @@ function animate(now) {
     bird.root.position.copy(bp);
     bird.root.rotation.set(0, f.bird.yaw, 0);
     bird.shadow.position.set(bp.x, 0.08, bp.z);
-    const light = setTimeOfDay(env, world, f.tod, camMode === "follow" ? fp : new THREE.Vector3());
+    const follow = camMode === "follow";
+    const light = setTimeOfDay(env, world, f.tod, follow ? fp : new THREE.Vector3(), follow ? 110 : 170);
+    renderer.toneMappingExposure = light.exposure;
+    // contact shadows under the walkers, fading as they leave the ground
+    const gy = rimHeight(Math.hypot(fp.x, fp.z)) + 0.07;
+    fly.contact.position.set(fp.x, gy, fp.z);
+    fly.contact.rotation.y = f.fly.yaw;
+    fly.contact.material.opacity = 0.6 * Math.max(0, 1 - f.fly.p[2] / 6);
+    spider.contact.position.set(sp.x, rimHeight(Math.hypot(sp.x, sp.z)) + 0.07, sp.z);
+    spider.contact.rotation.y = f.spider.yaw;
+    spider.contact.material.opacity = 0.5 * Math.max(0, 1 - f.spider.p[2] / 10);
     spider.eyeMat.emissiveIntensity = 0.3 + 2.5 * light.night;
     poseBird(bird, f.bird, light.night);
     animateWorld(world, now, light.night);
