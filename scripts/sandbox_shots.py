@@ -211,9 +211,16 @@ async def main() -> None:
                     await cdp.send(json.dumps({"id": n, "method": method, "params": params}))
                     while True:
                         r = json.loads(await cdp.recv())
+                        if r.get("method") == "Runtime.exceptionThrown" or (
+                            r.get("method") == "Runtime.consoleAPICalled"
+                            and r["params"]["type"] in ("error", "warning")
+                        ):
+                            errors.append(json.dumps(r["params"])[:300])
                         if r.get("id") == n:
                             return r
 
+                errors: list[str] = []
+                await call("Runtime.enable")
                 await call("Page.navigate", url=f"http://127.0.0.1:{a.port}/")
                 for _ in range(100):
                     r = await call(
@@ -226,6 +233,12 @@ async def main() -> None:
                     await asyncio.sleep(0.2)
                 await asyncio.sleep(2.0)
                 await shoot(feed, call, out, SHOTS + (EXTRA if a.dusk else []))
+                expr = "JSON.stringify([window.__texMs, window.__texParts])"
+                r = await call("Runtime.evaluate", expression=expr, returnByValue=True)
+                print("texture build ms:", r["result"]["result"].get("value"))
+                print(f"page errors/warnings: {len(errors)}")
+                for e in errors:
+                    print("  ", e)
             pump.cancel()
     finally:
         if chrome:
