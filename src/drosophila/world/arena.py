@@ -16,6 +16,9 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+PEEK_MM = 6.0  # how close to a shelter's rim an eye must be to see underneath
+CAP_DOME = 1.8  # cap dome height / cap thickness (as rendered)
+
 
 @dataclass(frozen=True)
 class Rock:
@@ -81,12 +84,120 @@ class Arena:
                 return ("f", i)
         return None
 
+    def _peeks(self, p, sid) -> bool:
+        """A point right at a shelter's rim, low enough to look underneath, sees in (and is
+        seen): cover protects against distant eyes, not against a predator at its edge."""
+        kind, i = sid
+        if kind == "m":
+            m = self.mushrooms[i]
+            d = math.hypot(p[0] - m.x, p[1] - m.y)
+            return 0.8 * m.cap_r <= d <= m.cap_r + PEEK_MM and p[2] < m.cap_z
+        f = self.ferns[i]
+        c, s = math.cos(f.yaw), math.sin(f.yaw)
+        u, v = c * (p[0] - f.x) + s * (p[1] - f.y), -s * (p[0] - f.x) + c * (p[1] - f.y)
+        q = math.sqrt((u / f.length) ** 2 + (v / f.width) ** 2)
+        return 0.83 <= q <= 1.0 + PEEK_MM / f.width and p[2] < f.z
+
+    def rim_point(self, sid, toward) -> np.ndarray:
+        """The point just outside a shelter's rim in the direction of `toward` (for peeking)."""
+        kind, i = sid
+        if kind == "m":
+            m = self.mushrooms[i]
+            a = math.atan2(toward[1] - m.y, toward[0] - m.x)
+            r = m.cap_r + 0.5 * PEEK_MM
+            return np.array([m.x + r * math.cos(a), m.y + r * math.sin(a), 0.0])
+        f = self.ferns[i]
+        a = math.atan2(toward[1] - f.y, toward[0] - f.x) - f.yaw
+        u, v = math.cos(a), math.sin(a)
+        k = 1.0 / math.sqrt((u / f.length) ** 2 + (v / f.width) ** 2) + 0.5 * PEEK_MM
+        c, s = math.cos(f.yaw), math.sin(f.yaw)
+        return np.array([f.x + k * (c * u - s * v), f.y + k * (s * u + c * v), 0.0])
+
+    def in_rock(self, p, margin: float = 0.0) -> bool:
+        """Is p inside (or under) a rock, footprint grown by margin? On top doesn't count."""
+        for r in self.rocks:
+            q = math.hypot((p[0] - r.x) / (r.rx + margin), (p[1] - r.y) / (r.ry + margin))
+            if q < 1.0 and p[2] < self.rock_z(r, p) - 0.05:
+                return True
+        return False
+
+    @staticmethod
+    def rock_z(r: Rock, p) -> float:
+        q2 = ((p[0] - r.x) / r.rx) ** 2 + ((p[1] - r.y) / r.ry) ** 2
+        return r.h * math.sqrt(max(0.0, 1.0 - q2))
+
+    def surface_z(self, p) -> float:
+        """Height of the highest surface under p (ground, rock top, mushroom cap top) that is
+        not above p: where something falling at p lands."""
+        z = 0.0
+        for r in self.rocks:
+            rz = self.rock_z(r, p)
+            if rz > z and rz <= p[2] + 0.5:
+                z = rz
+        for m in self.mushrooms:
+            top = m.cap_z + CAP_DOME * m.cap_th
+            if math.hypot(p[0] - m.x, p[1] - m.y) < 0.85 * m.cap_r and top <= p[2] + 0.5:
+                z = max(z, top)
+        return z
+
+    def ceiling_z(self, p) -> float | None:
+        """Underside of a cap or leaf right above p (a fly jumping there hits it), if any."""
+        for m in self.mushrooms:
+            if math.hypot(p[0] - m.x, p[1] - m.y) < m.cap_r and p[2] < m.cap_z:
+                return m.cap_z
+        for f in self.ferns:
+            if f.shelter((p[0], p[1], 0.0)) and p[2] < f.z:
+                return f.z
+        return None
+
+    def free_ground(self, p, margin: float = 2.0) -> np.ndarray:
+        """The nearest ground point to p outside every rock footprint and stem (+ margin)."""
+        q = np.array([float(p[0]), float(p[1]), 0.0])
+        for _ in range(30):
+            moved = False
+            for r in self.rocks:
+                dx, dy = q[0] - r.x, q[1] - r.y
+                s = math.hypot(dx / (r.rx + margin), dy / (r.ry + margin))
+                if s < 1.0:
+                    if s < 1e-6:
+                        dx, dy, s = 1.0, 0.0, 1e-6
+                    q[0], q[1] = r.x + dx / s * 1.02, r.y + dy / s * 1.02
+                    moved = True
+            for m in self.mushrooms:
+                dx, dy = q[0] - m.x, q[1] - m.y
+                d = math.hypot(dx, dy)
+                if d < m.stem_r + margin:
+                    d = max(d, 1e-6)
+                    q[0], q[1] = (
+                        m.x + dx / d * (m.stem_r + margin) * 1.02,
+                        m.y + dy / d * (m.stem_r + margin) * 1.02,
+                    )
+                    moved = True
+            rr = math.hypot(q[0], q[1])
+            if rr > self.radius - 2:
+                q[:2] *= (self.radius - 2) / rr
+                moved = True
+            if not moved:
+                break
+        return q
+
+    def landing_spots(self) -> list[tuple[str, np.ndarray]]:
+        """Where a fly can fly to on its own: rock tops, mushroom cap tops, open ground."""
+        out = [("rock", r.top + np.array([0.0, 0.0, 0.0])) for r in self.rocks]
+        out += [
+            ("cap", np.array([m.x, m.y, m.cap_z + CAP_DOME * m.cap_th])) for m in self.mushrooms
+        ]
+        return out
+
     def blocked(self, a, b) -> bool:
         """Is the line of sight between points a and b blocked?"""
         a = (float(a[0]), float(a[1]), float(a[2]))
         b = (float(b[0]), float(b[1]), float(b[2]))
-        if self.shelter_id(a) != self.shelter_id(b):
-            return True  # one end is tucked under cover, the other isn't
+        sa, sb = self.shelter_id(a), self.shelter_id(b)
+        if sa != sb:  # one end is tucked under cover, the other isn't: hidden ...
+            inside, outside, sid = (a, b, sa) if sa is not None else (b, a, sb)
+            if not self._peeks(outside, sid):  # ... unless the other end peeks in at the rim
+                return True
         for r in self.rocks:
             if _seg_ellipsoid(a, b, r):
                 return True
@@ -123,7 +234,7 @@ class Arena:
                 out.append(np.array([m.x + rr * math.cos(ang), m.y + rr * math.sin(ang), 0.0]))
         for f in self.ferns:
             out.append(np.array([f.x, f.y, 0.0]))
-        return [s for s in out if self.sheltered(s)]
+        return [s for s in out if self.sheltered(s) and not self.in_rock(s, margin=1.0)]
 
     def perches(self) -> list[np.ndarray]:
         return [r.top for r in self.rocks]

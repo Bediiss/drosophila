@@ -35,15 +35,30 @@ def main() -> None:
     world = World(brain, seed=a.seed)
     runner = Runner(world)
     threading.Thread(target=runner.loop, daemon=True).start()
-    url = f"http://{a.host}:{a.port}/"
-    print(f"ready in {time.perf_counter() - t0:.1f} s -> {url}  (Ctrl+C to stop)", flush=True)
+    loaded = time.perf_counter() - t0
 
-    def ready():
-        if not a.no_browser:
-            webbrowser.open(url)
+    async def run() -> None:
+        for port in range(a.port, a.port + 10):  # 8765 busy (an old server?): try the next
+            url = f"http://{a.host}:{port}/"
+
+            def ready(url=url, port=port):
+                if port != a.port:
+                    print(f"port {a.port} is in use; using {port} instead", flush=True)
+                print(
+                    f"brain loaded in {loaded:.1f} s; serving {url}  (Ctrl+C to stop)", flush=True
+                )
+                if not a.no_browser:
+                    webbrowser.open(url)
+
+            try:
+                await serve(runner, a.host, port, on_ready=ready)
+                return
+            except OSError as e:
+                if port == a.port + 9:
+                    raise SystemExit(f"no free port in {a.port}-{port}: {e}") from e
 
     try:
-        asyncio.run(serve(runner, a.host, a.port, on_ready=ready))
+        asyncio.run(run())
     except KeyboardInterrupt:
         pass
     finally:

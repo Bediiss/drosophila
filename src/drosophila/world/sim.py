@@ -67,6 +67,7 @@ FIELDS = (
 )
 F = {k: i for i, k in enumerate(FIELDS)}
 FLAG = {
+    "escape": 256,
     "gf": 1,
     "ttmn": 2,
     "dlmn": 4,
@@ -280,6 +281,8 @@ class World:
             tick_flags |= FLAG["occluded"]
         if self.arena.sheltered(self.fly.p):
             tick_flags |= FLAG["hidden"]
+        if self.fly.escape:
+            tick_flags |= FLAG["escape"]
         t1 = t0 + dt
         self.t = t1
         # DVR: one frame per 1 ms boundary inside this step, with that millisecond's brain data
@@ -362,15 +365,22 @@ class World:
                 "leg": f.leg_phase,
                 "wing": f.wings,
                 "mode": f.mode,
+                "label": fly_label(f.mode, f.escape, self.arena.sheltered(f.p), f.p[2] > 0.5),
             },
-            "spider": {"p": s.p.tolist(), "yaw": s.yaw, "leg": s.leg_phase, "mode": s.mode},
+            "spider": {
+                "p": s.p.tolist(),
+                "yaw": s.yaw,
+                "leg": s.leg_phase,
+                "mode": s.mode,
+                "label": s.label,
+            },
             "theta": self.theta,
             "view": self.view,
             "tod": self.clock.tod,
         }
 
 
-from drosophila.world.creatures import FLY_MODES, SPIDER_MODES  # noqa: E402
+from drosophila.world.creatures import FLY_MODES, SPIDER_LABEL, SPIDER_MODES, fly_label  # noqa: E402
 
 FLY_MODE_ID = {m: i for i, m in enumerate(FLY_MODES)}
 SPIDER_MODE_ID = {m: i for i, m in enumerate(SPIDER_MODES)}
@@ -378,25 +388,36 @@ SPIDER_MODE_ID = {m: i for i, m in enumerate(SPIDER_MODES)}
 
 def state_from_row(row: np.ndarray) -> dict:
     """The HUD/scene state for a DVR frame (replay)."""
+    flags = int(row[F["flags"]])
+    fmode = FLY_MODES[int(row[F["fmode"]])]
+    smode = SPIDER_MODES[int(row[F["smode"]])]
+    fz = float(row[F["fz"]])
+    view = (
+        "blind"
+        if flags & FLAG["blind"]
+        else ("occluded" if flags & FLAG["occluded"] else "visible")
+    )
     return {
         "t": float(row[F["t"]]),
         "fly": {
-            "p": [float(row[F["fx"]]), float(row[F["fy"]]), float(row[F["fz"]])],
+            "p": [float(row[F["fx"]]), float(row[F["fy"]]), fz],
             "yaw": float(row[F["fyaw"]]),
             "pitch": float(row[F["fpitch"]]),
             "leg": float(row[F["fleg"]]),
             "wing": float(row[F["fwing"]]),
-            "mode": FLY_MODES[int(row[F["fmode"]])],
+            "mode": fmode,
+            "label": fly_label(
+                fmode, bool(flags & FLAG["escape"]), bool(flags & FLAG["hidden"]), fz > 0.5
+            ),
         },
         "spider": {
             "p": [float(row[F["sx"]]), float(row[F["sy"]]), float(row[F["sz"]])],
             "yaw": float(row[F["syaw"]]),
             "leg": float(row[F["sleg"]]),
-            "mode": SPIDER_MODES[int(row[F["smode"]])],
+            "mode": smode,
+            "label": SPIDER_LABEL.get(smode, smode),
         },
         "theta": float(row[F["theta"]]),
-        "view": "blind"
-        if int(row[F["flags"]]) & FLAG["blind"]
-        else ("occluded" if int(row[F["flags"]]) & FLAG["occluded"] else "visible"),
+        "view": view,
         "tod": float(row[F["tod"]]),
     }

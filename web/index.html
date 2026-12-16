@@ -13,58 +13,86 @@
   </script>
 </head>
 <body>
+  <!-- monochrome icon set (currentColor), referenced with <use> -->
+  <svg width="0" height="0" style="position:absolute">
+    <symbol id="i-play" viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 16 16"><path d="M4 2.5h3v11H4zM9 2.5h3v11H9z" fill="currentColor"/></symbol>
+    <symbol id="i-back" viewBox="0 0 16 16"><path d="M8 3v10L1.5 8zM14.5 3v10L8 8z" fill="currentColor"/></symbol>
+    <symbol id="i-prevmark" viewBox="0 0 16 16"><path d="M2 2.5h2v11H2zM13.5 2.5v11L5 8z" fill="currentColor"/></symbol>
+    <symbol id="i-nextmark" viewBox="0 0 16 16"><path d="M12 2.5h2v11h-2zM2.5 2.5v11L11 8z" fill="currentColor"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.2" fill="currentColor"/><g stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M3 13l1.4-1.4M11.6 4.4L13 3"/></g></symbol>
+    <symbol id="i-moon" viewBox="0 0 16 16"><path d="M10.5 1.5a6.5 6.5 0 1 0 4 11.6A5.5 5.5 0 0 1 10.5 1.5z" fill="currentColor"/></symbol>
+    <symbol id="i-target" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2"/><path d="M8 0.5v3M8 12.5v3M0.5 8h3M12.5 8h3"/></g></symbol>
+  </svg>
+
   <canvas id="view"></canvas>
 
   <div id="status" class="panel">
     <div class="title">Virtual <i>Drosophila</i> &middot; MaleCNS escape circuit</div>
-    <div id="clock"></div>
-    <div id="modeline"></div>
-    <div id="beings"></div>
-    <div id="seen"></div>
-    <div id="stats"></div>
+    <div id="clock" class="row1"></div>
+    <div id="modeline" class="dim"></div>
+    <div class="beings">
+      <div><span class="tag">FLY</span> <span id="fly-label" class="state"></span></div>
+      <div><span class="tag spider">SPIDER</span> <span id="spider-label" class="state"></span></div>
+    </div>
+    <div id="stats" class="dim"></div>
     <div id="events"></div>
   </div>
 
   <div id="brain" class="panel">
-    <div class="ptitle">Brain X-ray <span class="dim">(frozen v1.0.0 connectome, live)</span></div>
-    <div class="label">GF membrane potential (mV re rest), last 300 ms <span class="dim">&mdash; threshold 4.0 mV</span></div>
-    <canvas id="vgf" width="640" height="230"></canvas>
-    <div class="legend"><span class="sw r"></span>GF right <span class="sw l"></span>GF left <span class="sw th"></span>threshold <span class="sw sp"></span>GF spike</div>
-    <div class="label">What the fly sees: threat angular size &theta; (deg)</div>
-    <canvas id="theta" width="640" height="90"></canvas>
-    <div class="label">Circuit</div>
-    <svg id="circuit" viewBox="0 0 320 120"></svg>
-    <div class="label">All 1,099 neurons <span class="dim">(flash = spike)</span></div>
+    <div class="ptitle">Brain X-ray <span class="dim">frozen v1.0.0 connectome, live</span></div>
+    <div id="brain-status" class="bstatus calm">Calm &mdash; no threat in view</div>
+
+    <div class="label" title="The Giant Fiber (DNp01) is the escape command neuron. When its voltage crosses 4 mV it fires, and the jump legs and wing muscles fire right after.">
+      Escape trigger &mdash; Giant Fiber voltage <span class="dim">(left / right, mV)</span></div>
+    <canvas id="vgf" width="640" height="210"></canvas>
+    <div class="legend"><span class="sw r"></span>right GF <span class="sw l"></span>left GF
+      <span class="sw th"></span>4 mV trigger <span class="sw sp"></span>GF fired</div>
+
+    <div class="label">How the signal flows</div>
+    <svg id="circuit" viewBox="0 0 320 150"></svg>
+
+    <div class="label" title="Each square is one neuron of the 1,099-neuron escape circuit from the MaleCNS connectome; it flashes white when that neuron spikes.">
+      Live connectome activity <span class="dim">(1,099 neurons; flash = spike)</span></div>
     <canvas id="raster" width="640" height="200"></canvas>
-    <div class="rules">Game rules (not the validated model): kinematic body; takeoff 418&nbsp;mm/s at 65&deg; turned away from the threat;
-      one shared LC4/LPLC2 rate; rear blind spot &plusmn;150&deg;; spider = its 4&nbsp;mm body sphere. The reflex itself (encoder &rarr; GF &rarr; TTMn/DLMn) is the real circuit.</div>
+
+    <button id="b-details" class="linkbtn">Show details</button>
+    <div id="details" style="display:none">
+      <div class="label" title="Angular size of the spider on the fly's eye. It is 0 when the spider is behind cover or in the fly's rear blind spot.">
+        Threat size on the eye &theta; <span class="dim">(deg)</span></div>
+      <canvas id="theta" width="640" height="90"></canvas>
+      <div id="rates" class="dim mono"></div>
+      <div class="rules">Game rules (not the validated model): kinematic body; takeoff 418&nbsp;mm/s at 65&deg; turned away from the threat;
+        one shared LC4/LPLC2 rate; rear blind spot &plusmn;150&deg;; the spider is seen as its 4&nbsp;mm body sphere. The reflex itself
+        (visual encoder &rarr; Giant Fiber &rarr; jump legs / wing muscles) is the real circuit.</div>
+    </div>
   </div>
 
   <div id="pip" class="pipframe"><span>fly-eye view</span></div>
 
   <div id="dvr" class="panel">
     <div class="row">
-      <button id="b-gfprev" title="previous GF spike">&#9198; GF</button>
-      <button id="b-back" title="back 2 s">&#9194; 2 s</button>
-      <button id="b-play" title="play / pause (space)">&#9208;</button>
-      <button id="b-gfnext" title="next GF spike">GF &#9197;</button>
-      <button id="b-live" class="live">LIVE</button>
+      <button id="b-gfprev" class="icon" title="Jump to the previous Giant Fiber spike"><svg><use href="#i-prevmark"/></svg>GF</button>
+      <button id="b-back" class="icon" title="Rewind 2 s"><svg><use href="#i-back"/></svg>2 s</button>
+      <button id="b-play" class="icon" title="Play / pause (space)"><svg><use href="#i-pause"/></svg></button>
+      <button id="b-gfnext" class="icon" title="Jump to the next Giant Fiber spike">GF<svg><use href="#i-nextmark"/></svg></button>
+      <button id="b-live" class="live" title="Back to the live world">LIVE</button>
       <span class="sep"></span>
       <span class="dim">speed</span>
       <button class="spd" data-v="0.02">0.02&times;</button>
       <button class="spd" data-v="0.1">0.1&times;</button>
       <button class="spd" data-v="1">1&times;</button>
       <button class="spd" data-v="5">5&times;</button>
-      <label class="chk"><input type="checkbox" id="c-bullet" checked> auto bullet-time</label>
+      <label class="chk" title="Slow the world to 0.05x for 45 ms whenever the Giant Fiber fires"><input type="checkbox" id="c-bullet" checked> auto bullet-time</label>
       <span class="sep"></span>
-      <button id="b-attack" class="attack">&#128375; Spider attack!</button>
-      <label class="sl">lunge r/v <input type="range" id="s-rv" min="8" max="80" step="1" value="30"><span id="v-rv"></span></label>
+      <button id="b-attack" class="attack icon" title="Make the spider strike now (A)"><svg><use href="#i-target"/></svg>Spider attack</button>
+      <label class="sl" title="Lunge speed as r/v (spider radius / speed): smaller is faster">lunge r/v <input type="range" id="s-rv" min="8" max="80" step="1" value="30"><span id="v-rv"></span></label>
     </div>
-    <canvas id="timeline" width="1600" height="44"></canvas>
+    <canvas id="timeline" width="1600" height="44" title="Last 20 s. Red marks: Giant Fiber spikes. Click or drag to scrub."></canvas>
     <div class="row">
       <span class="dim">camera</span>
-      <button class="cam" data-v="follow">follow fly</button>
-      <button class="cam" data-v="overview">overview</button>
+      <button class="cam" data-v="follow">Follow fly</button>
+      <button class="cam" data-v="overview">Overview</button>
       <label class="chk"><input type="checkbox" id="c-pip" checked> fly-eye view</label>
       <span class="sep"></span>
       <label class="sl">time of day <input type="range" id="s-tod" min="0" max="1" step="0.001"><span id="v-tod"></span></label>

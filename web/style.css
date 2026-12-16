@@ -45,3 +45,23 @@ select { background: #1c2622; color: #e8eee9; border: 1px solid rgba(255,255,255
   .pipframe { width: 200px; height: 126px; bottom: auto; top: 270px; }
   .sl input[type=range] { width: 80px; }
 }
+
+/* ---- Step 1.5: icons, readable HUD ---- */
+button.icon { display: inline-flex; align-items: center; gap: 4px; }
+button.icon svg { width: 13px; height: 13px; }
+.inline-ico { width: 13px; height: 13px; vertical-align: -2px; margin-right: 4px; }
+.row1 { font-weight: 600; }
+.beings { margin: 4px 0; }
+.tag { display: inline-block; font-size: 10px; letter-spacing: 0.06em; padding: 0 5px; border-radius: 4px;
+  background: rgba(127, 224, 176, 0.18); color: #9fe8c4; min-width: 44px; text-align: center; }
+.tag.spider { background: rgba(255, 140, 90, 0.18); color: #ffb08a; }
+.state { font-weight: 600; }
+.state.brain { color: #ff8f7a; }
+.bstatus { margin: 4px 0 8px; padding: 6px 8px; border-radius: 6px; font-weight: 600; font-size: 12.5px;
+  border-left: 4px solid #4f8f72; background: rgba(79, 143, 114, 0.14); }
+.bstatus.watch { border-color: #d9b44a; background: rgba(217, 180, 74, 0.14); }
+.bstatus.charge { border-color: #ff9f43; background: rgba(255, 159, 67, 0.18); }
+.bstatus.fire { border-color: #ff4d3d; background: rgba(255, 77, 61, 0.25); color: #ffd6cf; }
+.bstatus.caught { border-color: #9a9a9a; background: rgba(160, 160, 160, 0.16); }
+.linkbtn { background: none; border: none; color: #8fc7ff; padding: 2px 0; text-decoration: underline; }
+.mono { font-variant-numeric: tabular-nums; }

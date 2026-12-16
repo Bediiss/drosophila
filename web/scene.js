@@ -424,6 +424,7 @@ export function poseSpider(sp, st) {
     L.fem.rotation.set(L.s * (-2.15 - lift - raise), 0, 0);
     L.knee.rotation.set(L.s * (1.9 + raise * 1.5), 0, 0);
   }
-  sp.body.position.y = crouch ? -1.2 : lunge ? 0.4 : 0;
+  const low = crouch || st.mode === "search";
+  sp.body.position.y = low ? -1.5 : lunge ? 0.4 : 0;
   sp.body.rotation.z = lunge ? -0.12 : crouch ? 0.08 : 0;
 }

@@ -44,26 +44,54 @@ export class HUD {
   }
 
   buildCircuit() {
-    const nodes = { LC4: [40, 30], LPLC2: [40, 90], GF: [150, 60], TTMn: [250, 30], PSI: [235, 92], DLMn: [295, 92] };
+    // technical name, plain-English subtitle, hover explanation
+    const nodes = {
+      LC4: [44, 28, "Approach speed", "LC4 visual neurons (126): respond to how fast the threat is expanding on the eye."],
+      LPLC2: [44, 100, "Threat size", "LPLC2 visual neurons (176): respond to how large the looming threat appears."],
+      GF: [160, 64, "Escape trigger \u00b7 4 mV", "Giant Fiber (DNp01), left and right: sums the visual input; above 4 mV it fires the escape."],
+      TTMn: [272, 28, "Jump legs", "TTMn: motor neuron of the jump muscle (middle legs); fires ~0.1 ms after the Giant Fiber."],
+      PSI: [236, 104, "", "PSI: relay neuron from the Giant Fiber to the wing motor neurons."],
+      DLMn: [292, 104, "Wing launch", "DLMn: wing power-muscle motor neurons (via PSI); switch on the flight force."],
+    };
     const edges = [["LC4", "GF"], ["LPLC2", "GF"], ["GF", "TTMn"], ["GF", "PSI"], ["PSI", "DLMn"]];
     let s = "";
     for (const [a, b] of edges) {
       const [x1, y1] = nodes[a], [x2, y2] = nodes[b];
-      s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="rgba(255,255,255,0.25)" stroke-width="2"/>`;
+      s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="rgba(255,255,255,0.22)" stroke-width="2"/>`;
     }
-    for (const [k, [x, y]] of Object.entries(nodes)) {
-      s += `<circle id="n-${k}" cx="${x}" cy="${y}" r="${k === "GF" ? 17 : 13}" fill="#1d2a25" stroke="${GROUP_COLOR[k]}" stroke-width="2"/>`;
-      s += `<text x="${x}" y="${y + 4}" text-anchor="middle" font-size="10" fill="#e8eee9">${k}</text>`;
+    for (const [k, [x, y, sub, tip]] of Object.entries(nodes)) {
+      const r = k === "GF" ? 18 : 13;
+      s += `<g><title>${tip}</title>`;
+      s += `<circle id="n-${k}" cx="${x}" cy="${y}" r="${r}" fill="#1d2a25" stroke="${GROUP_COLOR[k]}" stroke-width="2"/>`;
+      s += `<text x="${x}" y="${y + 3.5}" text-anchor="middle" font-size="9.5" fill="#e8eee9">${k}</text>`;
+      if (sub) s += `<text x="${x}" y="${y + r + 11}" text-anchor="middle" font-size="9" fill="${C.text}">${sub}</text>`;
+      s += "</g>";
     }
-    s += `<text x="40" y="117" text-anchor="middle" font-size="9" fill="${C.text}">rate</text>`;
-    s += `<text x="150" y="98" text-anchor="middle" font-size="9" fill="${C.text}">DNp01 (L+R)</text>`;
+    s += `<text x="236" y="${104 + 13 + 11}" text-anchor="middle" font-size="8" fill="${C.text}">(relay)</text>`;
     this.svg.innerHTML = s;
     this.nodes = Object.fromEntries(Object.keys(nodes).map((k) => [k, document.getElementById(`n-${k}`)]));
   }
 
+  /** One plain-English sentence on what the brain is doing right now. */
+  statusLine(fr) {
+    const lastGf = fr.gf_marks.length ? fr.gf_marks[fr.gf_marks.length - 1] : -1e9;
+    const sinceGf = fr.t - lastGf;
+    const v = fr.trace.r.length ? Math.max(fr.trace.r[fr.trace.r.length - 1], fr.trace.l[fr.trace.l.length - 1]) : 0;
+    const vtxt = `${v.toFixed(1)} / ${this.thr.toFixed(1)} mV`;
+    if (fr.fly.mode === "caught") return ["caught", "Caught \u2014 the predator struck before the Giant Fiber reached its 4 mV trigger"];
+    if (sinceGf >= 0 && sinceGf < 400) return ["fire", "GIANT FIBER FIRED (4 mV) \u2014 jump legs and wing muscles triggered: escape!"];
+    if (fr.view === "blind" && fr.spider.mode !== "patrol") return ["watch", "Threat behind the fly \u2014 in its blind spot, the eyes can't see it"];
+    if (fr.view === "occluded" && ["stalk", "crouch", "lunge", "search"].includes(fr.spider.mode))
+      return ["watch", "Threat hidden behind cover \u2014 nothing reaches the eyes"];
+    if (fr.theta > 0.5 && (fr.lc4 > 1 || fr.lplc2 > 0.5))
+      return ["charge", `Looming threat \u2014 visual neurons charging the Giant Fiber (${vtxt})`];
+    if (fr.theta > 0.5) return ["watch", `Spider in view (${fr.theta.toFixed(0)}\u00b0 on the eye) \u2014 not looming, no escape drive`];
+    return ["calm", "Calm \u2014 no threat in view"];
+  }
+
   update(fr, dtWall) {
     this.drawVgf(fr);
-    this.drawTheta(fr);
+    if (this.th.offsetParent !== null) this.drawTheta(fr);
     // circuit heat: LC4 / LPLC2 from rates, spiking nodes flash
     this.nodeHeat.LC4 = Math.min(1, fr.lc4 / 30);
     this.nodeHeat.LPLC2 = Math.min(1, fr.lplc2 / 12);
@@ -106,7 +134,7 @@ export class HUD {
     }
     g.fillStyle = C.text;
     g.fillText("now", W - 40, H - 1);
-    g.fillText("-300 ms", x0, H - 1);
+    g.fillText("300 ms ago", x0, H - 1);
   }
 
   drawTheta(fr) {
@@ -136,11 +164,14 @@ export class HUD {
       this.flash[i] = f * decay;
     }
     g.font = "16px system-ui"; g.fillStyle = C.text;
-    for (const [name, a] of this.bands) if (["LC4", "LPLC2", "other"].includes(name)) g.fillText(name === "other" ? "rest of circuit" : name, c.width - 130, 6 + a * this.cell + 14);
+    for (const [name, a] of this.bands) if (["LC4", "LPLC2", "other"].includes(name)) g.fillText(name === "other" ? "rest of circuit" : name === "LC4" ? "LC4 approach" : "LPLC2 size", c.width - 130, 6 + a * this.cell + 14);
   }
 
   drawTimeline(fr) {
-    const c = this.timeline, g = c.getContext("2d"), W = c.width, H = c.height;
+    const c = this.timeline;
+    const want = Math.round(c.clientWidth * (window.devicePixelRatio || 1));
+    if (want > 0 && c.width !== want) { c.width = want; c.height = Math.round(44 * (window.devicePixelRatio || 1)); }
+    const g = c.getContext("2d"), W = c.width, H = c.height;
     g.clearRect(0, 0, W, H);
     const [t0, t1] = fr.buffer;
     if (t1 <= t0) return;
@@ -150,8 +181,8 @@ export class HUD {
     for (const m of fr.gf_marks) g.fillRect(x(m) - 2, 4, 4, H - 8);
     g.fillStyle = fr.mode === "replay" ? "#ffd27a" : "#7fe0b0";
     g.fillRect(x(fr.t) - 3, 0, 6, H);
-    g.fillStyle = C.text; g.font = "20px system-ui";
-    g.fillText(`${((t1 - t0) / 1000).toFixed(1)} s buffer`, 10, H - 6);
+    g.fillStyle = C.text; g.font = `${Math.round(H * 0.3)}px system-ui`;
+    g.fillText(`last ${((t1 - t0) / 1000).toFixed(1)} s`, 10, H - 6);
   }
 
   timeAt(evt, fr) {

@@ -19,6 +19,7 @@ const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.minDistance = 3;
 controls.maxDistance = 900;
+controls.maxPolarAngle = THREE.MathUtils.degToRad(84); // never look up from below the ground
 const eyeCam = new THREE.PerspectiveCamera(110, 300 / 190, 0.05, 2000);
 
 const env = buildSky(scene);
@@ -63,6 +64,8 @@ $("b-gfnext").onclick = () => send({ cmd: "gf_next" });
 $("b-attack").onclick = () => send({ cmd: "attack" });
 $("c-bullet").onchange = (e) => send({ cmd: "auto_bullet", value: e.target.checked });
 $("c-pip").onchange = (e) => { pip = e.target.checked; $("pip").style.display = pip ? "block" : "none"; };
+$("b-details").onclick = () => { const d = $("details"), open = d.style.display === "none";
+  d.style.display = open ? "block" : "none"; $("b-details").textContent = open ? "Hide details" : "Show details"; };
 $("s-rv").oninput = (e) => { send({ cmd: "lunge_rv", value: +e.target.value }); };
 $("s-tod").oninput = (e) => send({ cmd: "tod", value: +e.target.value });
 $("s-clock").onchange = (e) => send({ cmd: "clock_rate", value: +e.target.value });
@@ -132,6 +135,9 @@ function animate(now) {
     $("v-rv").textContent = `${f.lunge_rv} ms (${(4 / f.lunge_rv).toFixed(2)} m/s)`;
   }
   controls.update();
+  // hard floor: the camera never dips under the ground (or into a low perch's top)
+  const floor = 1.5 + (frame && camMode === "follow" ? Math.max(0, frame.fly.p[2] - 2) : 0);
+  if (camera.position.y < floor) camera.position.y = floor;
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, w, h);
@@ -149,22 +155,37 @@ function animate(now) {
 }
 requestAnimationFrame(animate);
 
+const ICON = (id) => `<svg class="inline-ico"><use href="#${id}"/></svg>`;
+let lastPaused = null;
+
 function status(f) {
   const day = -Math.cos(2 * Math.PI * f.tod) > -0.05;
-  $("clock").innerHTML = `${day ? "&#9728;&#65039; day" : "&#127769; night"} &middot; ${fmtTod(f.tod)}`;
+  $("clock").innerHTML = `${ICON(day ? "i-sun" : "i-moon")}${day ? "Day" : "Night"} &middot; ${fmtTod(f.tod)}`;
   const live = f.mode === "live";
-  const sp = f.mode === "replay" ? `replay at ${f.speed}&times;` : f.mode === "paused" ? "paused"
-    : `live ${f.eff_speed < f.speed - 1e-6 ? `<span class="flash">bullet-time ${f.eff_speed.toFixed(2)}&times;</span>` : `${f.speed}&times;`}`;
+  const sp = f.mode === "replay" ? `Replay at ${f.speed}&times;${f.paused ? " (paused)" : ""}` : f.mode === "paused" ? "Paused"
+    : `Live ${f.eff_speed < f.speed - 1e-6 ? `<span class="flash">bullet-time ${f.eff_speed.toFixed(2)}&times;</span>` : `${f.speed}&times;`}`;
   $("modeline").innerHTML = `t = ${(f.t / 1000).toFixed(3)} s &middot; ${sp} &middot; achieved ${f.rtf}&times;`;
-  $("beings").innerHTML = `fly: <b>${f.fly.mode}</b>${f.hidden ? " (hidden)" : ""} &middot; spider: <b>${f.spider.mode}</b>`;
-  const why = f.view === "visible" ? "" : f.view === "blind" ? " (behind: blind spot)" : f.view === "occluded" ? " (out of sight)" : "";
-  $("seen").innerHTML = `threat &theta; = ${f.theta.toFixed(1)}&deg;${why} &middot; LC4 ${f.lc4.toFixed(1)} Hz &middot; LPLC2 ${f.lplc2.toFixed(1)} Hz`;
-  $("stats").innerHTML = `GF spikes ${f.stats.gf_spikes} &middot; escapes ${f.stats.escapes} &middot; caught ${f.stats.caught} &middot; attacks ${f.stats.attacks}`;
+  const fl = $("fly-label");
+  fl.textContent = f.fly.label;
+  fl.classList.toggle("brain", f.fly.label.startsWith("GF"));
+  fl.title = f.fly.label.startsWith("GF") ? "Triggered by the real connectome: Giant Fiber -> jump legs / wing muscles"
+    : "Scripted behaviour (not the brain)";
+  $("spider-label").textContent = f.spider.label;
+  $("stats").innerHTML = `escape triggers (GF) ${f.stats.gf_spikes} &middot; escapes ${f.stats.escapes} &middot; caught ${f.stats.caught} &middot; attacks ${f.stats.attacks}`;
   $("events").innerHTML = f.events.slice(-3).map(([t, e]) => `${(t / 1000).toFixed(3)} s &nbsp;${e}`).join("<br>");
-  $("b-play").innerHTML = f.paused ? "&#9654;" : "&#9208;";
+  if (f.paused !== lastPaused) {
+    $("b-play").innerHTML = `<svg><use href="#${f.paused ? "i-play" : "i-pause"}"/></svg>`;
+    lastPaused = f.paused;
+  }
   $("b-live").classList.toggle("on", live);
   for (const b of document.querySelectorAll(".spd")) b.classList.toggle("on", +b.dataset.v === f.speed);
   for (const b of document.querySelectorAll(".cam")) b.classList.toggle("on", b.dataset.v === camMode);
   $("c-bullet").checked = f.auto_bullet;
+  const [cls, msg] = hud.statusLine(f);
+  const bs = $("brain-status");
+  bs.className = `bstatus ${cls}`;
+  bs.textContent = msg;
+  const why = f.view === "visible" ? "" : f.view === "blind" ? " (rear blind spot)" : f.view === "occluded" ? " (out of sight)" : "";
+  $("rates").innerHTML = `&theta; ${f.theta.toFixed(1)}&deg;${why} &middot; LC4 ${f.lc4.toFixed(1)} Hz &middot; LPLC2 ${f.lplc2.toFixed(1)} Hz`;
 }
 setCam("follow");
