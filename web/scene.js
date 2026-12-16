@@ -4,6 +4,15 @@ import * as THREE from "three";
 
 export const W = (x, y, z) => new THREE.Vector3(x, z, -y);
 
+// the clearing's rim: a soft mound just outside the arena (radius 115 mm), mm
+const RIM_IN = 112, RIM_PEAK = 150;
+export function rimHeight(r) {
+  if (r <= RIM_IN) return 0;
+  const rise = THREE.MathUtils.smoothstep(r, RIM_IN, RIM_PEAK);
+  const fall = 1 - 0.7 * THREE.MathUtils.smoothstep(r, RIM_PEAK, 320);
+  return 6 * rise * fall;
+}
+
 function rng(seed) {
   let s = seed >>> 0;
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
@@ -14,13 +23,41 @@ function noise2(x, y) {
     + 0.25 * Math.cos(x * 0.7 - y * 0.5);
 }
 
+// the same solid props the server collides with (arena.py), for keeping the camera clear;
+// world coordinates (z up, mm), grown by margin m
+function leafZ(f, x, y) {
+  const c = Math.cos(f.yaw), s = Math.sin(f.yaw), dx = x - f.x, dy = y - f.y;
+  const u = (c * dx + s * dy) / f.length;
+  if (Math.abs(u) >= 1) return null;
+  const e = f.width * Math.sqrt(1 - u * u), v = Math.abs(-s * dx + c * dy);
+  return v >= e ? null : f.z * (1 - 1.6 * u * u) + 0.4 * v / e;
+}
+export function insideProp(a, x, y, z, m) {
+  for (const r of a.rocks) {
+    const zz = Math.max(z, 0);
+    if (((x - r.x) / (r.rx + m)) ** 2 + ((y - r.y) / (r.ry + m)) ** 2 + (zz / (r.h + m)) ** 2 < 1) return true;
+  }
+  for (const o of a.mushrooms) {
+    const d = Math.hypot(x - o.x, y - o.y), dome = 1.8 * o.cap_th;
+    if (d < o.stem_r + m && z < o.cap_z) return true;
+    if (z >= o.cap_z) { if ((d / (o.cap_r + m)) ** 2 + ((z - o.cap_z) / (dome + m)) ** 2 < 1) return true; }
+    else if (z > o.cap_z - 0.2 - m && d < o.cap_r + m) return true;
+  }
+  for (const f of a.ferns) {
+    if (Math.hypot(x - f.x, y - f.y) < 0.6 + m && z < f.z) return true;
+    const zl = leafZ(f, x, y);
+    if (zl !== null && zl >= 1.5 && Math.abs(z - zl) < 0.35 + m) return true;
+  }
+  return false;
+}
+
 export function buildWorld(scene, arena) {
   const R = rng(11);
   const glowMats = [];
   const glowLights = [];
 
-  // ground: mossy disc with soil patches
-  const gGeo = new THREE.CircleGeometry(420, 160, 0, Math.PI * 2);
+  // ground: mossy disc with soil patches, wide enough to fade fully into the distance fog
+  const gGeo = new THREE.CircleGeometry(1400, 160, 0, Math.PI * 2);
   gGeo.rotateX(-Math.PI / 2);
   const col = [];
   const pos = gGeo.attributes.position;
@@ -55,7 +92,7 @@ export function buildWorld(scene, arena) {
     const h = 1.2 + R() * 3.3; // mm: short moss-grass so the 2.5 mm fly stays visible
     e.set((R() - 0.5) * 0.5, R() * 6.28, (R() - 0.5) * 0.5);
     q.setFromEuler(e);
-    m4.compose(W(x, y, 0), q, new THREE.Vector3(1, h, 1));
+    m4.compose(W(x, y, rimHeight(r)), q, new THREE.Vector3(1, h, 1));
     grass.setMatrixAt(k, m4);
     grass.setColorAt(k, gc.setHSL(0.23 + R() * 0.08, 0.5, 0.25 + R() * 0.15));
     k++;
@@ -63,20 +100,26 @@ export function buildWorld(scene, arena) {
   grass.receiveShadow = true;
   scene.add(grass);
 
-  // forest backdrop: giant trunks around the clearing
-  const barkMat = new THREE.MeshStandardMaterial({ color: 0x4a3626, roughness: 1 });
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x2f5a2c, roughness: 0.9 });
-  for (let i = 0; i < 22; i++) {
-    const a = (i / 22) * Math.PI * 2 + R() * 0.2, r = 230 + R() * 120;
-    const rad = 18 + R() * 22, h = 500;
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(rad * 0.8, rad * 1.2, h, 14), barkMat);
-    trunk.position.copy(W(r * Math.cos(a), r * Math.sin(a), h / 2));
-    trunk.castShadow = true;
-    scene.add(trunk);
-    const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(rad * 4, 1), leafMat);
-    crown.position.copy(W(r * Math.cos(a), r * Math.sin(a), h));
-    scene.add(crown);
+  // the clearing's edge: a low mossy, earthen rim (a few mm high) that fades out into open
+  // ground and the distance fog; nothing tall, so zooming out never puts geometry in the lens
+  const rimGeo = new THREE.RingGeometry(RIM_IN, 1400, 160, 48);
+  rimGeo.rotateX(-Math.PI / 2);
+  const rp = rimGeo.attributes.position, rimCol = [];
+  const mossC = new THREE.Color(), earthC = new THREE.Color(), farC = new THREE.Color(0x3a3626);
+  for (let i = 0; i < rp.count; i++) {
+    const x = rp.getX(i), z = rp.getZ(i), r = Math.hypot(x, z), n = noise2(x * 0.3, z * 0.3);
+    rp.setY(i, 0.04 + rimHeight(r) * (1 + 0.25 * n)); // just above the ground disc
+    mossC.setHSL(0.26 + 0.03 * n, 0.42, 0.19 + 0.04 * n);
+    earthC.setHSL(0.08 + 0.01 * n, 0.3, 0.16 + 0.03 * n);
+    const c = mossC.lerp(earthC, THREE.MathUtils.smoothstep(r, RIM_PEAK - 10, RIM_PEAK + 40));
+    c.lerp(farC, THREE.MathUtils.smoothstep(r, 260, 700));
+    rimCol.push(c.r, c.g, c.b);
   }
+  rimGeo.setAttribute("color", new THREE.Float32BufferAttribute(rimCol, 3));
+  rimGeo.computeVertexNormals();
+  const rim = new THREE.Mesh(rimGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+  rim.receiveShadow = true;
+  scene.add(rim);
 
   // rocks: noisy ellipsoids, moss on top
   for (const o of arena.rocks) {
@@ -267,7 +310,7 @@ export function buildSky(scene) {
   scene.add(sun, sun.target);
   const moon = new THREE.DirectionalLight(0x8fb2ff, 0.0);
   scene.add(moon, moon.target);
-  scene.fog = new THREE.Fog(0x9cc6e0, 350, 1300);
+  scene.fog = new THREE.Fog(0x9cc6e0, 320, 950); // the open distance fades into the sky colour
   const stGeo = new THREE.BufferGeometry();
   const stPos = [];
   const R = rng(5);
