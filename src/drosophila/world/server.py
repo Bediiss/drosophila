@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 
 from drosophila.world.sim import FLAG, F, World, state_from_row
+from drosophila.world.telemetry import Telemetry, phase_of
 
 WEB = Path(__file__).resolve().parents[3] / "web"
 SPEEDS = (0.02, 0.05, 0.1, 0.25, 1.0, 2.0, 5.0)
@@ -50,6 +51,7 @@ class Runner:
         self.realtime_factor = 0.0
         self.running = True
         self.reset_meter = False
+        self.tel = Telemetry()
         self.w.gf_callback = self._on_gf
 
     def _on_gf(self, t: float) -> None:
@@ -89,14 +91,23 @@ class Runner:
                     self.eff_speed = eff
                     carry = min(carry + wall * 1000.0 * eff, 300.0)  # fall behind gracefully
                     t_start = time.perf_counter()
+                    ph = phase_of(self.w, self)
+                    sim0 = self.w.t
                     while carry > 0:
                         tick = self.w.tick_size()  # from the world's state only (replayable)
                         if carry < tick:
                             break
+                        ts = time.perf_counter()
                         self.w.step(tick)
+                        self.tel.add(ph, f"tick_ms@{tick:g}", (time.perf_counter() - ts) * 1e3)
                         carry -= tick
                         if time.perf_counter() - t_start > 0.03:
                             break  # release the lock for commands and frames; keep the backlog
+                    held = time.perf_counter() - t_start
+                    self.tel.add(ph, "lock_hold_ms", held * 1e3)
+                    self.tel.add(ph, "backlog_ms", carry)
+                    self.tel.sim_ms[ph] += self.w.t - sim0
+                    self.tel.wall_s[ph] += wall
             if self.reset_meter:  # the world jumped back in time (resume)
                 win_t0, win_sim, self.reset_meter = now, self.w.t, False
             if now - win_t0 > 1.0:  # achieved world speed over the last second
@@ -159,6 +170,14 @@ class Runner:
                 self.paused = False
                 self.bullet_from = None
                 self.reset_meter = True
+            elif c == "telemetry":  # Gate 0: dump server (and client) timings to files
+                srv = {"server": self.tel.summary(), "since_s": time.time() - self.tel.t0}
+                path = Telemetry.save("server", srv)
+                if msg.get("client"):
+                    Telemetry.save("client", msg["client"])
+                self.last_dump = {"path": str(path), **srv}
+                if msg.get("reset"):
+                    self.tel.reset()
             elif c == "attack":
                 if self.replay:
                     self.replay = False
@@ -178,7 +197,9 @@ class Runner:
     # ---- frames ----------------------------------------------------------------------------
     def frame(self, last_t: float) -> tuple[dict, float]:
         w = self.w
+        tw = time.perf_counter()
         with self.lock:
+            wait_ms = (time.perf_counter() - tw) * 1e3
             span = w.dvr.span
             if self.replay and span is not None:
                 t = self.playhead
@@ -231,6 +252,10 @@ class Runner:
                 "can_resume": bool(w.snaps) and mode == "replay",
                 "clock_rate": w.clock.rate,
             }
+        ph = phase_of(w, self)
+        self.tel.add(ph, "lock_wait_ms", wait_ms)
+        self.tel.add(ph, "frame_build_ms", (time.perf_counter() - tw) * 1e3)
+        msg["phase"] = ph
         return msg, t
 
 
@@ -290,10 +315,19 @@ async def serve(runner: Runner, host: str, port: int, on_ready=None) -> None:
 
         rt = asyncio.create_task(reader())
         last_t = runner.w.t
+        last_send = None
         try:
             while True:
                 msg, last_t = runner.frame(last_t)
-                await ws.send(json.dumps(msg))
+                if getattr(runner, "last_dump", None) is not None:
+                    msg["telemetry"], runner.last_dump = runner.last_dump, None
+                data = json.dumps(msg)
+                now = time.perf_counter()
+                if last_send is not None:
+                    runner.tel.add(msg["phase"], "send_interval_ms", (now - last_send) * 1e3)
+                runner.tel.add(msg["phase"], "msg_kb", len(data) / 1024)
+                last_send = now
+                await ws.send(data)
                 await asyncio.sleep(1 / 60)
         except Exception as e:  # a closed page ends the session; anything else is a bug
             from websockets.exceptions import ConnectionClosed

@@ -4,6 +4,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { W, buildWorld, buildSky, setTimeOfDay, makeFly, poseFly, makeSpider, poseSpider, makeBird, poseBird,
   animateWorld } from "./scene.js";
 import { HUD } from "./hud.js";
+import { Perf } from "./perf.js";
 
 const canvas = document.getElementById("view");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -12,6 +13,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+const perf = new Perf(renderer); // Gate 0 telemetry (P toggles the overlay)
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 4000);
@@ -43,7 +45,9 @@ const send = (o) => ws.readyState === 1 && ws.send(JSON.stringify(o));
 ws.onclose = () => { document.getElementById("conn").style.display = "block";
   document.getElementById("conn").textContent = "disconnected: is the server still running?"; };
 ws.onmessage = (ev) => {
+  const tParse = performance.now();
   const m = JSON.parse(ev.data);
+  const parseMs = performance.now() - tParse;
   if (m.type === "init") {
     document.getElementById("conn").style.display = "none";
     world = buildWorld(scene, m.arena);
@@ -52,6 +56,8 @@ ws.onmessage = (ev) => {
     scene.add(fly.root, spider.root, bird.root, bird.shadow);
   } else if (m.type === "frame") {
     frame = m;
+    perf.onMessage(parseMs, m);
+    if (m.telemetry) console.log("[telemetry] server summary saved to", m.telemetry.path, m.telemetry);
   }
 };
 
@@ -108,8 +114,11 @@ function setCam(m) {
 let lastWall = performance.now(), lastTod = -1;
 function fmtTod(t) { const h = Math.floor(t * 24), mm = Math.floor((t * 24 - h) * 60); return `${String(h).padStart(2, "0")}:${String(mm).padStart(2, "0")}`; }
 
+let renderMs = 0, hudMs = 0;
 function animate(now) {
   requestAnimationFrame(animate);
+  perf.frameStart();
+  const frameMs = now - lastWall;
   const dtWall = Math.min(0.1, (now - lastWall) / 1000);
   lastWall = now;
   if (frame && world) {
@@ -143,9 +152,11 @@ function animate(now) {
     const eye = W(f.fly.p[0] + 0.83 * Math.cos(f.fly.yaw), f.fly.p[1] + 0.83 * Math.sin(f.fly.yaw), f.fly.p[2] + 1.1);
     eyeCam.position.copy(eye);
     eyeCam.lookAt(W(f.fly.p[0] + 10 * Math.cos(f.fly.yaw), f.fly.p[1] + 10 * Math.sin(f.fly.yaw), f.fly.p[2] + 1.6));
+    const tHud = performance.now();
     hud.update(f, dtWall);
     hud.drawTimeline(f);
     status(f);
+    hudMs = performance.now() - tHud;
     if (Math.abs(f.tod - lastTod) > 0.002 && document.activeElement !== $("s-tod")) { $("s-tod").value = f.tod; lastTod = f.tod; }
     $("v-tod").textContent = fmtTod(f.tod);
     $("v-rv").textContent = `${f.lunge_rv} ms (${(4 / f.lunge_rv).toFixed(2)} m/s)`;
@@ -158,6 +169,7 @@ function animate(now) {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, w, h);
+  const tRender = performance.now();
   renderer.render(scene, camera);
   if (pip && frame) {
     const r = $("pip").getBoundingClientRect();
@@ -169,8 +181,11 @@ function animate(now) {
     fly.root.visible = true;
     renderer.setScissorTest(false);
   }
+  renderMs = performance.now() - tRender;
+  perf.frameEnd(frameMs, renderMs, hudMs, frame);
 }
 requestAnimationFrame(animate);
+perf.btn.onclick = () => { const s = perf.summary(); console.log("[telemetry] client", JSON.stringify(s)); send({ cmd: "telemetry", client: s }); };
 
 const ICON = (id) => `<svg class="inline-ico"><use href="#${id}"/></svg>`;
 let lastPaused = null;
