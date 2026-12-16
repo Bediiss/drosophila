@@ -4,16 +4,18 @@ Starts its own server (fixed seed) and a headless Chrome with a throwaway profil
 world run untouched at 5x (no commands that change the world, so the run is the same every
 time), then for each shot pauses on a fixed DVR time, sets the camera and saves a PNG:
 
-  1 day_follow     follow camera, mid-morning
+  1 day_follow     follow camera, the fly walking in the open around noon
   2 overview       the whole clearing from the overview camera, day
   3 night_glow     overview camera at night (bioluminescent caps)
   4 mid_strike     follow camera on the frame of a GF spike during a strike (bullet-time)
 
 The world is seeded and its tick sizes depend on its state only, so the same sim time shows
-the same scene before and after a web/ change.
+the same scene before and after a web/ change. --web serves another web/ folder (for example
+main's, from a git worktree) with this checkout's server, so both sets come from one script.
 
 Usage:
-  uv run --group world python scripts/sandbox_shots.py --label before
+  uv run --group world python scripts/sandbox_shots.py --label before --web <main worktree>/web
+  uv run --group world python scripts/sandbox_shots.py --label after
   uv run --group world python scripts/sandbox_shots.py --plan 120   # print a timeline to pick times
 Output: data/runs/gate3_shots/<label>/<n>_<name>.png (not committed)
 """
@@ -41,7 +43,7 @@ SEED = 0
 # (seed 0: the bird circles from 5 s; the spider lunges and the GF fires at 21947 ms; midnight
 # is at about 54 s because nights run 6x faster)
 SHOTS = [
-    ("1_day_follow", 4_500.0, "follow"),
+    ("1_day_follow", 19_000.0, "follow"),
     ("2_overview", 19_500.0, "overview"),
     ("4_mid_strike", 21_960.0, "follow"),  # 13 ms after the GF spike, inside the 45 ms bullet-time
     ("3_night_glow", 54_000.0, "overview"),
@@ -54,15 +56,23 @@ def port_free(port: int) -> bool:
         return s.connect_ex(("127.0.0.1", port)) != 0
 
 
-def start_server(port: int) -> subprocess.Popen:
+# the normal launcher, with the static root swapped for --web
+SERVE_WEB = (
+    "import sys, pathlib; import drosophila.world.server as s; "
+    "s.WEB = pathlib.Path(sys.argv[1]).resolve(); sys.argv = sys.argv[1:]; "
+    "from drosophila.world.__main__ import main; main()"
+)
+
+
+def start_server(port: int, web: str | None) -> subprocess.Popen:
     if not port_free(port):
         sys.exit(f"port {port} is busy: stop the other server first")
     log = open(ROOT / "data" / "runs" / "gate3_shots_server.log", "w")  # noqa: SIM115
+    launch = ["-c", SERVE_WEB, web] if web else ["-m", "drosophila.world"]
     proc = subprocess.Popen(
         [
             sys.executable,
-            "-m",
-            "drosophila.world",
+            *launch,
             "--no-browser",
             "--port",
             str(port),
@@ -161,9 +171,10 @@ async def main() -> None:
         "--plan", type=float, default=0.0, help="print a timeline for this many sim seconds"
     )
     ap.add_argument("--dusk", action="store_true", help="also save a dusk follow-cam shot")
+    ap.add_argument("--web", default=None, help="serve this web/ folder instead of ./web")
     a = ap.parse_args()
 
-    server = start_server(a.port)
+    server = start_server(a.port, a.web)
     chrome = None
     try:
         async with connect(f"ws://127.0.0.1:{a.port}/ws", max_size=2**24) as ws:

@@ -183,7 +183,7 @@ export function buildWorld(scene, arena, T) {
   }
 
   // mushrooms
-  const stemMat = new THREE.MeshStandardMaterial({ color: 0xefe6d2, roughness: 0.75, bumpMap: T.capBump, bumpScale: 1.5 });
+  const stemMat = new THREE.MeshStandardMaterial({ color: 0xefe6d2, roughness: 0.75 });
   const redCap = new THREE.MeshStandardMaterial({ color: 0xffffff, map: T.capMap, bumpMap: T.capBump, bumpScale: 1.0,
     roughness: 0.5 });
   const redGills = new THREE.MeshStandardMaterial({ color: 0xe6d6b8, map: T.gillMap, side: THREE.DoubleSide, roughness: 1 });

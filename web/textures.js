@@ -110,15 +110,17 @@ export function makeTextures(maxAniso = 1) {
 
   // ---- mossy forest floor: a detail map multiplied over the ground's vertex colours ------
   {
-    const S = 256, n = fbm(S, 8, 4, 1), patch = up2(fbm(128, 4, 3, 2), 128);
+    const S = 256, n = fbm(S, 8, 4, 1), patch = up2(fbm(128, 8, 3, 2), 128);
     const d = buf(S);
     for (let i = 0, o = 0; i < S * S; i++, o += 4) {
       const fine = 0.6 * hash(i, 4) + 0.2 * n[i];
       const soil = sstep(0.52, 0.66, patch[i]); // bare soil between moss cushions
       const clump = sstep(0.35, 0.75, n[i]) * (1 - soil);
-      let r = 0.80 + 0.22 * clump - 0.10 * fine + 0.08 * soil; // soil: warmer, browner
-      let g = 0.92 + 0.12 * clump - 0.08 * fine - 0.04 * soil;
-      let b = 0.66 + 0.10 * clump - 0.02 * soil;
+      // low-frequency contrast kept small (the vertex colours carry the large patches), so the
+      // 28 mm tile reads as grain rather than a repeating quilt from the overview camera
+      let r = 0.86 + 0.10 * clump - 0.12 * fine + 0.04 * soil; // soil: warmer, browner
+      let g = 0.95 + 0.06 * clump - 0.10 * fine - 0.02 * soil;
+      let b = 0.70 + 0.05 * clump - 0.01 * soil;
       const speck = hash(i, 5);
       if (speck > 0.9965) { r += 0.25; g += 0.22; b += 0.18; } // pale grit
       else if (speck < 0.004) { r -= 0.3; g -= 0.3; b -= 0.3; } // dark crumbs
