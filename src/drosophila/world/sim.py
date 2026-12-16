@@ -40,6 +40,8 @@ from drosophila.world.creatures import (
 )
 
 DAY_MS = 120_000.0  # one full day at 1x
+NIGHT_RATE = 6.0  # the clock runs this much faster at night (pacing: shorter nights)
+PACE_MS = 7000.0  # no strike for this long: call a predator in (bird visit / spider hunts); 0 = off
 SNAP_MS = 100.0  # snapshot interval for resume-from-rewind
 
 
@@ -49,7 +51,8 @@ class Clock:
     rate: float = 1.0  # clock speed multiplier (0 = frozen)
 
     def advance(self, dt_ms: float) -> None:
-        self.tod = (self.tod + self.rate * dt_ms / DAY_MS) % 1.0
+        night = NIGHT_RATE if not self.is_day else 1.0
+        self.tod = (self.tod + self.rate * night * dt_ms / DAY_MS) % 1.0
 
     @property
     def sun_elev(self) -> float:  # -1 .. 1
@@ -228,6 +231,7 @@ class World:
         self._views_key: tuple | None = None  # memo of _views (exact inputs)
         self._views_val = None
         self._snap_k = 0
+        self._last_attack = 0.0  # start of the latest spider crouch or bird dive (pacing)
         if hasattr(brain, "reseed"):
             brain.reseed(self._snap_seed(0))
 
@@ -243,12 +247,14 @@ class World:
     # ---- stepping ----------------------------------------------------------------------------
     def tick_size(self) -> float:
         """World step from the state alone (never from playback speed), so replays match:
-        0.1 ms around strikes and jumps, 1 ms while something is going on, 5 ms when calm."""
+        0.1 ms around strikes and jumps, 1 ms while something is going on (a crouched spider
+        waiting to strike included), 5 ms when calm."""
         f, s, b = self.fly, self.spider, self.bird
-        if f.mode in ("prep", "ballistic") or s.mode in ("crouch", "lunge") or b.mode == "dive":
+        if f.mode in ("prep", "ballistic") or s.mode == "lunge" or b.mode == "dive":
             return 0.1
         if (
-            f.mode in ("flight", "caught", "alert", "evade")
+            s.mode == "crouch"
+            or f.mode in ("flight", "caught", "alert", "evade")
             or self.theta > 10.0
             or b.mode in ("climb", "carry")
         ):
@@ -313,13 +319,16 @@ class World:
         t0 = self.t
         is_day = self.clock.is_day
         eye0, c0, b0 = self.fly.eye, self.spider.centre, self.bird.p.copy()
+        rs0, rb0 = self.spider.loom_r, self.bird.loom_r
         pose0 = self._pose()
         self.clock.advance(dt)
         self._perceive()
         self.spider.step(t0, dt, self.fly, self.arena, is_day)
         self.bird.step(t0, dt, self.fly, self.arena, is_day)
         self.fly.step(t0, dt, self.arena, is_day, self.spider, self.bird)
+        self._pace(t0, is_day)
         eye1, yaw1, c1, b1 = self.fly.eye, self.fly.yaw, self.spider.centre, self.bird.p.copy()
+        rs1, rb1 = self.spider.loom_r, self.bird.loom_r
         pose1 = self._pose()
         # what the fly sees: visibility decided once per step (at its end), angular sizes every
         # 0.1 ms (positions interpolated); the larger visible predator drives the encoder
@@ -332,9 +341,9 @@ class World:
             best, kind = 0.0, 0
             if vs in ("visible", "touch"):
                 c = c0 + a * (c1 - c0)
-                best, kind = _sphere_deg(e, c, SPIDER_R), 1
+                best, kind = _sphere_deg(e, c, rs0 + a * (rs1 - rs0)), 1
             if vb in ("visible", "touch"):
-                tb = _sphere_deg(e, b0 + a * (b1 - b0), BIRD_R)
+                tb = _sphere_deg(e, b0 + a * (b1 - b0), rb0 + a * (rb1 - rb0))
                 if tb > best:
                     best, kind = tb, 2
             th[k], who[k] = best, kind
@@ -440,6 +449,28 @@ class World:
         if self.t >= (self._snap_k + 1) * SNAP_MS - 1e-9:
             self._snapshot()
 
+    def _pace(self, t: float, is_day: bool) -> None:
+        """Pacing (game rule, Gate 2): after PACE_MS without a strike, call a predator in. By
+        day the bird comes back if it is away; a hungry spider heads for the fly (or searches
+        the cover it is under). They still strike only by their own rules."""
+        s, b = self.spider, self.bird
+        if s.mode == "crouch":
+            self._last_attack = max(self._last_attack, s.t_mode)
+        if b.mode == "dive":
+            self._last_attack = max(self._last_attack, b.t_mode)
+        if PACE_MS <= 0.0 or t - self._last_attack < PACE_MS or self.fly.mode == "caught":
+            return
+        if is_day and b.mode == "away":
+            b.next_visit = min(b.next_visit, t)
+        if s.mode in ("patrol", "search") and t >= s.sated_until:
+            sid = self.arena.shelter_id(self.fly.p)
+            if sid is not None and (s.mode == "patrol" or s.search_sid != sid):
+                s.search_sid = sid
+                s._start_search(t, self.arena)
+            elif sid is None:
+                s.set("patrol", t)
+                s.goal = self.fly.p.copy()
+
     def _threat_xy(self):
         if self.threat == "bird":
             return self.bird.p
@@ -514,6 +545,7 @@ class World:
         "events",
         "stats",
         "_snap_k",
+        "_last_attack",
     )
 
     def _snapshot(self) -> None:

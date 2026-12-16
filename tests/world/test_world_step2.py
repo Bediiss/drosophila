@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from drosophila.world.arena import Arena, Mushroom
-from drosophila.world.creatures import BIRD_R, Bird, Fly, Spider, fly_label, seen_theta
+from drosophila.world.creatures import BIRD_LOOM_R, BIRD_R, Bird, Fly, Spider, fly_label, seen_theta
 from drosophila.world.sim import F, World
 
 EMPTY = Arena(rocks=[], mushrooms=[], ferns=[], food=[])
@@ -71,7 +71,7 @@ def test_swoop_starts_in_the_fly_s_field_of_view():
     b.swoop_now(0.0, f)
     th, why = seen_theta(f.eye, f.yaw, b.p, BIRD_R, EMPTY)
     assert why == "visible" and th > 3.0
-    assert b.dive_speed == pytest.approx(BIRD_R / b.dive_rv_ms)
+    assert b.dive_speed == pytest.approx(BIRD_LOOM_R / b.dive_rv_ms)  # r/v of the silhouette
 
 
 class StubBrain:

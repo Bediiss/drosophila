@@ -35,7 +35,40 @@ BLIND_HALF_DEG = 30.0  # rear blind spot: |azimuth| > 150 deg is unseen
 SPIDER_R = 4.0  # spider body (bounding sphere) radius, mm
 SPIDER_Z = 4.0  # spider body centre height
 SPIDER_Z_LOW = 2.5  # crouched or peeking under cover
-SATED_MS = 25000.0  # after eating, the spider wanders without hunting
+SATED_MS = 6000.0  # after eating, the spider wanders without hunting
+STALK_SPEED = 15.0e-3  # mm/ms, the spider creeping up on a fly it sees
+SEARCH_MS = (4000.0, 8000.0)  # how long the spider circles a cover, peeking under (ms)
+SEARCH_P_DAY = 0.5  # by day, chance a patrolling spider goes to search a cover (0.7 at night)
+# Gate 2 strike profile (game levers; the brain is untouched). What the fly's encoder sees of a
+# striking predator is its silhouette, not its body sphere: the spider's raised forelegs, the
+# bird's spread wings. The silhouette radius grows from the body radius over the first part of
+# the strike, and the r/v sliders are silhouette radius / approach speed (as M4's r/v). Once the
+# silhouette reaches a brake angle on the eye, the predator slows for the grab and reaches
+# contact a grab time later (the spider's final reach, the raptor's pre-strike flare), so the
+# silhouette keeps growing slowly near the size the LPLC2 encoder responds to most (42 deg).
+# Contact still uses the body sphere (spider) and the talons (bird).
+SPIDER_LOOM_R, SPIDER_LEGS_MS = 8.0, 40.0  # silhouette radius (mm), time to raise the legs
+BIRD_LOOM_R, BIRD_WINGS_MS = 14.0, 100.0  # silhouette radius (mm), time to spread the wings
+SPIDER_BRAKE_DEG, BIRD_BRAKE_DEG = 35.0, 60.0  # silhouette size where the grab starts
+SPIDER_GRAB_MS, BIRD_GRAB_MS = 100.0, 80.0  # from the brake angle to contact (0 = none)
+
+
+def grab_speed(
+    v: float, to_aim: float, loom_r: float, contact_r: float, brake_deg: float, grab_ms: float
+) -> float:
+    """Strike speed: full until the silhouette reaches brake_deg (seen from the aim), then the
+    speed that covers the rest to contact in grab_ms."""
+    d_brake = loom_r / math.sin(math.radians(brake_deg) / 2.0)
+    if grab_ms <= 0.0 or not 0.0 < to_aim < d_brake:
+        return v
+    return min(v, max(d_brake - contact_r, 0.5) / grab_ms)
+
+
+STRIKE_DIST = 40.0  # the stalking spider crouches to strike from this far (mm)
+# strike timing: a spider in strike range holds still until the fly could see it, for up to
+# this long, and the circling bird dives only then (0 = off); predators commit in view of prey
+IN_VIEW_WAIT_MS = 1500.0
+
 
 TTM_DELAY, TTM_TO_LIFTOFF = 0.71, 5.09  # ms (M4 calibration, ADR 0010)
 TAKEOFF_SPEED, TAKEOFF_ELEV = 418.0e-3, math.radians(65.0)  # mm/ms, M4 body
@@ -43,6 +76,8 @@ FLIGHT_SPEED = 250.0e-3  # mm/ms, escape flight (game)
 CRUISE_SPEED = 150.0e-3  # mm/ms, voluntary flight (game)
 WALK_SPEED = 12.0e-3  # mm/ms
 ALERT_DEG, CALM_DEG, EVADE_DEG = 11.0, 7.0, 15.0  # vigilance thresholds (scripted)
+SHELTER_REST_MS = 800.0  # by day, a rest under cover after landing there (pacing)
+RESPAWN_REST_MS = 800.0  # rest under cover after a respawn (pacing)
 
 
 def wrap(a: float) -> float:
@@ -227,7 +262,7 @@ class Fly:
         self.evading = False
         hidden = arena.sheltered(self.p)
         self.set("rest" if hidden or not is_day else "idle", t)
-        self.timer = t + (4000.0 if hidden else float(self.rng.uniform(1500, 4000)))
+        self.timer = t + (SHELTER_REST_MS if hidden else float(self.rng.uniform(1500, 4000)))
         self.escape = False
         self.stuck_t, self.stuck_p = t, self.p.copy()
 
@@ -239,7 +274,7 @@ class Fly:
         self.v[:] = 0.0
         self.escape = False
         self.set("rest", t)
-        self.timer = t + 3000.0
+        self.timer = t + RESPAWN_REST_MS
         self.respawn_at = None
 
     def step(self, t: float, dt: float, arena: Arena, is_day: bool, spider, bird=None) -> None:
@@ -453,6 +488,17 @@ class Fly:
         return math.atan2(d[1], d[0])
 
 
+def _fly_sees(fly: Fly, centre, r: float, arena: Arena) -> bool:
+    """Strike timing: the fly is on its feet (able to jump) and has the predator in clear
+    view, at least 20 deg inside the edge of its rear blind spot."""
+    if not fly.can_escape:
+        return False
+    d = np.asarray(centre) - fly.eye
+    if abs(wrap(math.atan2(d[1], d[0]) - fly.yaw)) > math.radians(160.0 - BLIND_HALF_DEG):
+        return False
+    return seen_theta(fly.eye, fly.yaw, centre, r, arena)[1] == "visible"
+
+
 def _nearest(points, p):
     return min(points, key=lambda q: float(np.linalg.norm(q[:2] - p[:2]))).copy()
 
@@ -491,7 +537,8 @@ class Spider:
     t_mode: float = 0.0
     goal: np.ndarray | None = None
     leg_phase: float = 0.0
-    lunge_rv_ms: float = 30.0  # game slider: r/v of the lunge, v = SPIDER_R / (r/v)
+    lunge_rv_ms: float = 12.0  # game slider: r/v of the lunge, v = SPIDER_LOOM_R / (r/v)
+    loom_r: float = SPIDER_R  # radius of what the fly's eye sees (raised legs while striking)
     lunge_dir: np.ndarray = field(default_factory=lambda: np.array([1.0, 0.0]))
     lunge_left: float = 0.0
     lost_since: float | None = None
@@ -501,11 +548,14 @@ class Spider:
     _seen: bool = False
     _next_look: float = 0.0
     sated_until: float = 0.0
+    in_range_since: float | None = None  # stalking: when the fly came within strike range
     rng: np.random.Generator = field(default_factory=lambda: np.random.default_rng(2))
 
     @property
     def centre(self) -> np.ndarray:
-        low = self.mode in ("search", "crouch")  # body lowered when peeking / about to strike
+        # body lowered when peeking, about to strike, and in the pounce (which stays low, so
+        # a spider seen under a cap's rim does not jump out of the fly's view)
+        low = self.mode in ("search", "crouch", "lunge")
         return self.p + np.array([0.0, 0.0, SPIDER_Z_LOW if low else SPIDER_Z])
 
     @property
@@ -517,7 +567,7 @@ class Spider:
 
     @property
     def lunge_speed(self) -> float:  # mm/ms
-        return SPIDER_R / self.lunge_rv_ms
+        return SPIDER_LOOM_R / self.lunge_rv_ms
 
     @property
     def label(self) -> str:
@@ -615,8 +665,20 @@ class Spider:
                 self.lunge_left = d + 15.0  # aims at where the fly was, then carries on
                 self.set("lunge", t)
             return
+        self.loom_r = SPIDER_R
         if m == "lunge":
-            step = min(self.lunge_speed * dt, self.lunge_left)
+            up = min(1.0, (t + dt - self.t_mode) / SPIDER_LEGS_MS)
+            self.loom_r = SPIDER_R + (SPIDER_LOOM_R - SPIDER_R) * up
+            to_aim = self.lunge_left - 15.0  # distance left to where the fly was
+            v = grab_speed(
+                self.lunge_speed,
+                to_aim,
+                self.loom_r,
+                SPIDER_R + 1.2,
+                SPIDER_BRAKE_DEG,
+                SPIDER_GRAB_MS,
+            )
+            step = min(v * dt, self.lunge_left)
             self.p[:2] += self.lunge_dir * step
             self.lunge_left -= step
             self.leg_phase += step / 3.0
@@ -634,10 +696,20 @@ class Spider:
                 return
             self.lost_since = None
             d = float(np.linalg.norm(fly.p[:2] - self.p[:2]))
-            if d < 32.0:
-                self.set("crouch", t)
-                return
-            self._walk(fly.p, 9.0e-3, dt, arena)
+            if d < STRIKE_DIST:
+                if self.in_range_since is None:
+                    self.in_range_since = t
+                waited = t - self.in_range_since
+                if (
+                    IN_VIEW_WAIT_MS <= 0.0
+                    or waited >= IN_VIEW_WAIT_MS
+                    or _fly_sees(fly, self.centre, SPIDER_R, arena)
+                ):
+                    self.in_range_since = None
+                    self.set("crouch", t)
+                return  # in range: hold still until the fly could see it (strike timing)
+            self.in_range_since = None
+            self._walk(fly.p, STALK_SPEED, dt, arena)
             return
         if sees and t >= self.sated_until:
             self.set("stalk", t)
@@ -659,7 +731,12 @@ class Spider:
             return
         # patrol (at night, or now and then by day, it searches cover instead)
         if self.goal is None or np.linalg.norm(self.goal[:2] - self.p[:2]) < 3.0:
-            if t >= self.sated_until and self.rng.random() < (0.7 if not is_day else 0.25):
+            has_cover = bool(arena.mushrooms or arena.ferns)
+            if (
+                has_cover
+                and t >= self.sated_until
+                and self.rng.random() < (0.7 if not is_day else SEARCH_P_DAY)
+            ):
                 self.search_sid = self._pick_cover(fly, arena)
                 self._start_search(t, arena)
                 return
@@ -671,7 +748,7 @@ class Spider:
     def _start_search(self, t: float, arena: Arena) -> None:
         c = _cover_centre(arena, self.search_sid)
         self.search_ang = math.atan2(self.p[1] - c[1], self.p[0] - c[0])
-        self.search_until = t + float(self.rng.uniform(6000, 12000))
+        self.search_until = t + float(self.rng.uniform(*SEARCH_MS))
         self.set("search", t)
 
 
@@ -697,6 +774,9 @@ BIRD_LABEL = {
     "carry": "Carrying Prey",
 }
 BIRD_ALT = 150.0  # circling altitude, mm
+BIRD_FIRST_MS = 5000.0  # first visit (ms into the run)
+BIRD_AWAY_MS = (5000.0, 10000.0)  # away between visits (uniform range, ms)
+TALON_DROP, TALON_R = 0.7 * BIRD_R, 3.0  # talons below the body centre (as carried), reach (mm)
 
 
 @dataclass
@@ -714,9 +794,10 @@ class Bird:
     centre: np.ndarray = field(default_factory=lambda: np.zeros(2))
     radius: float = 80.0
     ang: float = 0.0
-    next_visit: float = 20000.0
+    next_visit: float = BIRD_FIRST_MS
     leave_at: float = 0.0
-    dive_rv_ms: float = 40.0  # game slider: v = BIRD_R / (r/v)
+    dive_rv_ms: float = 12.0  # game slider: v = BIRD_LOOM_R / (r/v)
+    loom_r: float = BIRD_R  # radius of what the fly's eye sees (spread wings while diving)
     aim: np.ndarray = field(default_factory=lambda: np.zeros(3))
     dive_left: float = 0.0
     flap: float = 0.0  # wing phase
@@ -730,7 +811,7 @@ class Bird:
 
     @property
     def dive_speed(self) -> float:  # mm/ms
-        return BIRD_R / self.dive_rv_ms
+        return BIRD_LOOM_R / self.dive_rv_ms
 
     @property
     def label(self) -> str:
@@ -758,7 +839,7 @@ class Bird:
         self._start_dive(t, fly)
 
     def _start_dive(self, t: float, fly: Fly) -> None:
-        self.aim = fly.p + np.array([0.0, 0.0, 0.6])
+        self.aim = fly.p + np.array([0.0, 0.0, 0.6 + TALON_DROP])  # talons onto the fly
         d = self.aim - self.p
         dist = float(np.linalg.norm(d))
         self.v = d / max(dist, 1e-9) * self.dive_speed
@@ -793,11 +874,23 @@ class Bird:
             if t >= self._next_look:
                 self._seen = self.sees(fly, arena)
                 self._next_look = t + 25.0
-                if self._seen and fly.mode != "caught" and self.rng.random() < 0.04:
+                if (
+                    self._seen
+                    and fly.mode != "caught"
+                    and self.rng.random() < 0.04
+                    and (IN_VIEW_WAIT_MS <= 0 or _fly_sees(fly, self.p, BIRD_R, arena))
+                ):
                     self._start_dive(t, fly)  # ~ one dive in 25 looks at an exposed fly
             return
+        self.loom_r = BIRD_R
         if m == "dive":
-            step = min(self.dive_speed * dt, self.dive_left)
+            up = min(1.0, (t + dt - self.t_mode) / BIRD_WINGS_MS)
+            self.loom_r = BIRD_R + (BIRD_LOOM_R - BIRD_R) * up
+            to_aim = self.dive_left - 25.0  # straight at the aim, then 25 mm on past it
+            v = grab_speed(
+                self.dive_speed, to_aim, self.loom_r, TALON_R, BIRD_BRAKE_DEG, BIRD_GRAB_MS
+            )
+            step = min(v * dt, self.dive_left)
             nxt = self.p + self.v / max(float(np.linalg.norm(self.v)), 1e-9) * step
             if t >= self._next_look:
                 self._next_look = t + 10.0
@@ -826,7 +919,7 @@ class Bird:
             if self.p[2] >= BIRD_ALT + 40.0:
                 if m == "carry" or t >= self.leave_at or not is_day:
                     self.set("away", t)
-                    self.next_visit = t + float(self.rng.uniform(30000, 70000))
+                    self.next_visit = t + float(self.rng.uniform(*BIRD_AWAY_MS))
                 else:
                     self.ang = math.atan2(self.p[1] - self.centre[1], self.p[0] - self.centre[0])
                     self.set("circle", t)
@@ -849,9 +942,11 @@ class Bird:
 
 
 def bird_touching(fly: Fly, bird: Bird) -> bool:
-    return (
-        bird.mode == "dive" and float(np.linalg.norm(fly.p + [0, 0, 0.5] - bird.p)) < BIRD_R + 1.0
-    )
+    """The bird catches with its talons (the body may brush a fly that is already away)."""
+    if bird.mode != "dive":
+        return False
+    (fx, fy, fz), (bx, by, bz) = fly.p.tolist(), bird.p.tolist()
+    return math.dist((fx, fy, fz + 0.5), (bx, by, bz - TALON_DROP)) < TALON_R
 
 
 def touching(fly: Fly, spider: Spider) -> bool:
