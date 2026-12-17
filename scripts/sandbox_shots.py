@@ -9,6 +9,17 @@ time), then for each shot pauses on a fixed DVR time, sets the camera and saves 
   3 night_glow     overview camera at night (bioluminescent caps)
   4 mid_strike     follow camera on the frame of a GF spike during a strike (bullet-time)
 
+--gate4 adds the Showcase & fly-eye POV shots:
+  6 pov_mid_strike      fly-eye POV, the spider lunging 7 ms before the GF spike (theta readout)
+  7 pov_day             fly-eye POV, walking in the open
+  8 showcase_strike     clean HUD (H), follow camera on the GF spike frame (replay)
+  9 showcase_cascade    clean HUD, live: just after the first live GF launch, so the firing-
+                        cascade badge shows the real spike delays from the event log
+  10 pov_live_lunge     fly-eye POV, live at 0.1x: a spider attack (placed in front of the fly)
+                        captured mid-lunge (the seeded strike at 21.9 s comes from behind-right,
+                        outside the 140 deg POV)
+  11 showcase_silenced  clean HUD, live: GF silenced, spider attacks until the fly is caught
+
 The world is seeded and its tick sizes depend on its state only, so the same sim time shows
 the same scene before and after a web/ change. --web serves another web/ folder (for example
 main's, from a git worktree) with this checkout's server, so both sets come from one script.
@@ -49,6 +60,17 @@ SHOTS = [
     ("3_night_glow", 54_000.0, "overview"),
 ]
 EXTRA = [("5_dusk_follow", 47_000.0, "follow")]  # --dusk: golden low sun, for tuning only
+GATE4 = [
+    ("6_pov_mid_strike", 21_940.0, "pov"),
+    ("7_pov_day", 19_000.0, "pov"),
+    ("8_showcase_strike", 21_960.0, "follow", "showcase"),
+]
+_SHOWING = "document.body.classList.contains('showcase')"
+CLEAN_HUD = f"{_SHOWING} || document.getElementById('b-show').click()"
+FULL_HUD = f"{_SHOWING} && document.getElementById('b-show').click()"
+_PT = "document.getElementById('pov-theta')"
+POV_TXT = f"{_PT}.className + ' | ' + {_PT}.innerText"
+BADGE_TXT = "document.getElementById('cascade').innerText"
 
 
 def port_free(port: int) -> bool:
@@ -140,13 +162,14 @@ async def plan(feed: Feed, seconds: float) -> None:
 
 async def shoot(feed: Feed, call, out: Path, shots: list) -> None:
     await feed.send(cmd="speed", value=5)
-    for name, t, cam in sorted(shots, key=lambda s: s[1]):
+    for name, t, cam, *opt in sorted(shots, key=lambda s: s[1]):
         await feed.live_until(t + 1500)  # the DVR holds the last 20 s
         await feed.send(cmd="seek", t=t)  # pauses into replay at exactly t
         await asyncio.sleep(0.5)
+        hud = CLEAN_HUD if "showcase" in opt else FULL_HUD
         await call(
             "Runtime.evaluate",
-            expression=f"document.querySelector('.cam[data-v=\"{cam}\"]').click()",
+            expression=f"document.querySelector('.cam[data-v=\"{cam}\"]').click(); {hud}",
         )
         await asyncio.sleep(3.0)  # the strike framing eases in; let it settle
         f = feed.last
@@ -157,7 +180,91 @@ async def shoot(feed: Feed, call, out: Path, shots: list) -> None:
             f"{path.relative_to(ROOT)}  t={f['t']:.1f} ms tod={f['tod']:.3f} "
             f"spider={f['spider']['mode']} bird={f['bird']['mode']} fly={f['fly']['mode']}"
         )
+        if cam == "pov":
+            r = await call("Runtime.evaluate", expression=POV_TXT, returnByValue=True)
+            print(f"   theta readout: {r['result']['result'].get('value')!a}")
         await feed.send(cmd="live")
+
+
+async def shoot_live_cascade(feed: Feed, call, out: Path) -> None:
+    """Clean HUD, follow camera, live at 1x: capture 0.6 s after the next live GF spike."""
+    await call(
+        "Runtime.evaluate",
+        expression=f"document.querySelector('.cam[data-v=\"follow\"]').click(); {CLEAN_HUD}",
+    )
+    await feed.send(cmd="speed", value=1)
+    await feed.live_until(0)
+    seen = set(feed.last["gf_marks"])
+    t_end = time.time() + 240
+    while time.time() < t_end:
+        await asyncio.sleep(0.02)
+        f = feed.last
+        if f["mode"] == "live" and set(f["gf_marks"]) - seen:
+            seen |= set(f["gf_marks"])
+            await asyncio.sleep(0.6)
+            r = await call("Runtime.evaluate", expression=BADGE_TXT, returnByValue=True)
+            if "wings (+" in r["result"]["result"].get("value", ""):
+                break  # a full launch; a GF spike that drove no jump is shown too, but not shot
+        busy = f["fly"]["mode"] in ("prep", "ballistic", "flight") or f["spider"]["mode"] == "lunge"
+        if not busy:
+            await feed.send(cmd="attack")  # keep strikes coming until the GF fires
+            await asyncio.sleep(4.0)
+    else:
+        print("no live GF spike within 4 min: cascade shot skipped")
+        return
+    r = await call("Page.captureScreenshot", format="png")
+    path = out / "9_showcase_cascade.png"
+    path.write_bytes(base64.b64decode(r["result"]["data"]))
+    r = await call("Runtime.evaluate", expression=BADGE_TXT, returnByValue=True)
+    badge = r["result"]["result"].get("value")
+    print(f"{path.relative_to(ROOT)}  t={feed.last['t']:.1f} ms  badge: {badge!a}")
+
+
+async def shoot_live_pov_lunge(feed: Feed, call, out: Path) -> None:
+    await call(
+        "Runtime.evaluate",
+        expression=f"{FULL_HUD}; document.querySelector('.cam[data-v=\"pov\"]').click()",
+    )
+    await feed.send(cmd="speed", value=0.1)
+    for _ in range(6):
+        await feed.send(cmd="attack")
+        t_end = time.time() + 60
+        while time.time() < t_end and feed.last["spider"]["mode"] != "lunge":
+            await asyncio.sleep(0.01)
+        if feed.last["spider"]["mode"] == "lunge":
+            break
+        await asyncio.sleep(3.0)
+    await asyncio.sleep(0.25)
+    f = feed.last
+    r = await call("Page.captureScreenshot", format="png")
+    path = out / "10_pov_live_lunge.png"
+    path.write_bytes(base64.b64decode(r["result"]["data"]))
+    r = await call("Runtime.evaluate", expression=POV_TXT, returnByValue=True)
+    print(
+        f"{path.relative_to(ROOT)}  t={f['t']:.1f} ms",
+        f"spider={f['spider']['mode']} fly={f['fly']['mode']}",
+    )
+    print(f"   theta readout: {r['result']['result'].get('value')!a}")
+    await feed.send(cmd="speed", value=1)
+
+
+async def shoot_live_silenced(feed: Feed, call, out: Path) -> None:
+    cam = "document.querySelector('.cam[data-v=\"follow\"]').click()"
+    await call("Runtime.evaluate", expression=f"{cam}; {CLEAN_HUD}")
+    await feed.send(cmd="silence", value={"GF": True, "LC4": False, "LPLC2": False})
+    caught0 = feed.last["stats"]["caught"]
+    t_end = time.time() + 120
+    while time.time() < t_end and feed.last["stats"]["caught"] == caught0:
+        if feed.last["spider"]["mode"] not in ("crouch", "lunge"):
+            await feed.send(cmd="attack")
+        await asyncio.sleep(2.0)
+    await asyncio.sleep(0.5)
+    r = await call("Page.captureScreenshot", format="png")
+    path = out / "11_showcase_silenced.png"
+    path.write_bytes(base64.b64decode(r["result"]["data"]))
+    r = await call("Runtime.evaluate", expression=BADGE_TXT, returnByValue=True)
+    print(f"{path.relative_to(ROOT)}  badge: {r['result']['result'].get('value')!a}")
+    await feed.send(cmd="silence", value={"GF": False, "LC4": False, "LPLC2": False})
 
 
 async def main() -> None:
@@ -172,6 +279,7 @@ async def main() -> None:
     )
     ap.add_argument("--dusk", action="store_true", help="also save a dusk follow-cam shot")
     ap.add_argument("--web", default=None, help="serve this web/ folder instead of ./web")
+    ap.add_argument("--gate4", action="store_true", help="also the POV and Showcase shots")
     a = ap.parse_args()
 
     server = start_server(a.port, a.web)
@@ -243,7 +351,12 @@ async def main() -> None:
                         break
                     await asyncio.sleep(0.2)
                 await asyncio.sleep(2.0)
-                await shoot(feed, call, out, SHOTS + (EXTRA if a.dusk else []))
+                shots = SHOTS + (EXTRA if a.dusk else []) + (GATE4 if a.gate4 else [])
+                await shoot(feed, call, out, shots)
+                if a.gate4:
+                    await shoot_live_cascade(feed, call, out)
+                    await shoot_live_pov_lunge(feed, call, out)
+                    await shoot_live_silenced(feed, call, out)
                 expr = "JSON.stringify([window.__texMs, window.__texParts])"
                 r = await call("Runtime.evaluate", expression=expr, returnByValue=True)
                 print("texture build ms:", r["result"]["result"].get("value"))
