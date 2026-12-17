@@ -25,6 +25,11 @@ def test_interp_js():
     _node(ROOT / "tests/web/interp.test.mjs")
 
 
+@pytest.mark.skipif(NODE, reason="node not installed")
+def test_cascade_js():
+    _node(ROOT / "tests/web/cascade.test.mjs")
+
+
 def _catch_and_respawn(kind: str) -> list[dict]:
     """60 Hz live frames (world time) from a strike until 0.5 s after the fly respawns."""
     from test_world_sim import StubBrain
