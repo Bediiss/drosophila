@@ -7,6 +7,7 @@ import { HUD } from "./hud.js";
 import { makeTextures } from "./textures.js";
 import { Perf } from "./perf.js";
 import { Interp } from "./interp.js";
+import { FlyTrack } from "./view.js";
 
 const canvas = document.getElementById("view");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -29,6 +30,8 @@ controls.maxDistance = 340; // zoomed out, the whole clearing and its rim; no fu
 const CAM_R_MAX = 260, TARGET_R_MAX = 115; // the orbit stays over the open clearing and its rim
 controls.maxPolarAngle = THREE.MathUtils.degToRad(84); // never look up from below the ground
 const eyeCam = new THREE.PerspectiveCamera(110, 300 / 190, 0.05, 2000);
+const track = new FlyTrack(); // what the cameras follow (Gate 4: no respawn in the void)
+const eyePose = { p: null, yaw: 0 }; // last drawn head pose (held while carried off)
 
 const env = buildSky(scene);
 env.scene = scene;
@@ -122,11 +125,16 @@ function setCam(m) {
   if (m === "overview") {
     controls.target.set(0, 0, 0);
     camera.position.set(0, 210, 230);
-  } else if (fly) {
-    const p = fly.root.position;
-    controls.target.copy(p);
-    camera.position.copy(p).add(CAM_OFFSET);
+  } else if (track.p) {
+    snapFollow();
   }
+}
+// the follow camera straight to its place by the fly (first frame, respawn)
+function snapFollow() {
+  const p = W(...track.p);
+  controls.target.copy(p);
+  camera.position.copy(p).add(CAM_OFFSET);
+  lastFly.copy(p);
 }
 
 // ---- Gate 2.5: camera clear of the props ----------------------------------------------------
@@ -208,7 +216,9 @@ function animate(now) {
     fly.body.rotation.set(-(f.fly.roll || 0), 0, -f.fly.pitch, "YXZ");
     if (f.fly.wing > 0.5) fly.root.position.y += 0.18 * Math.sin(now * 0.025); // hover bob
     poseFly(fly, f.fly, f.t);
-    fly.root.visible = true;
+    const snap = track.update(f); // false while the fly is carried off (not drawn)
+    fly.root.visible = track.shown;
+    fly.contact.visible = track.shown;
     spider.root.position.copy(sp);
     spider.root.rotation.set(0, f.spider.yaw, 0);
     poseSpider(spider, f.spider);
@@ -216,8 +226,8 @@ function animate(now) {
     bird.root.position.copy(bp);
     bird.root.rotation.set(0, f.bird.yaw, 0);
     bird.shadow.position.set(bp.x, 0.08, bp.z);
-    const follow = camMode === "follow";
-    const light = setTimeOfDay(env, world, f.tod, follow ? fp : new THREE.Vector3(), follow ? 110 : 170);
+    const near = camMode === "follow" && track.p; // shadows centred on the drawn fly, never the void
+    const light = setTimeOfDay(env, world, f.tod, near ? W(...track.p) : new THREE.Vector3(), near ? 110 : 170);
     renderer.toneMappingExposure = light.exposure;
     // contact shadows under the walkers, fading as they leave the ground
     const gy = rimHeight(Math.hypot(fp.x, fp.z)) + 0.07;
@@ -231,9 +241,9 @@ function animate(now) {
     poseBird(bird, f.bird, light.night);
     animateWorld(world, now, light.night);
     if (!camReady) { setCam(camMode); camReady = true; }
-    if (camMode === "follow") {
-      const d = fp.clone().sub(lastFly);
-      if (d.length() < 50) camera.position.add(d);
+    if (camMode === "follow" && snap) snapFollow();
+    else if (camMode === "follow" && track.shown) {
+      camera.position.add(fp.clone().sub(lastFly)); // moves < 40 mm per frame (FlyTrack snaps beyond)
       const thr = strikeThreat(f, fp);
       lookAt.copy(fp);
       if (thr && now - userCamAt > 1500) {
@@ -246,13 +256,16 @@ function animate(now) {
         lookAt.addScaledVector(toThr, Math.min(0.3, 4 / Math.max(toThr.length(), 1e-6)));
       }
       controls.target.copy(lookAt);
+      lastFly.copy(fp);
     }
     fx.update(f, now);
-    lastFly.copy(fp);
-    // fly-eye camera
-    const eye = W(f.fly.p[0] + 0.83 * Math.cos(f.fly.yaw), f.fly.p[1] + 0.83 * Math.sin(f.fly.yaw), f.fly.p[2] + 1.1);
-    eyeCam.position.copy(eye);
-    eyeCam.lookAt(W(f.fly.p[0] + 10 * Math.cos(f.fly.yaw), f.fly.p[1] + 10 * Math.sin(f.fly.yaw), f.fly.p[2] + 1.6));
+    // fly-eye camera (held on the last drawn pose while the fly is carried off)
+    if (track.shown) Object.assign(eyePose, { p: f.fly.p, yaw: f.fly.yaw });
+    const q = eyePose.p, cy = Math.cos(eyePose.yaw), sy = Math.sin(eyePose.yaw);
+    if (q) {
+      eyeCam.position.copy(W(q[0] + 0.83 * cy, q[1] + 0.83 * sy, q[2] + 1.1));
+      eyeCam.lookAt(W(q[0] + 10 * cy, q[1] + 10 * sy, q[2] + 1.6));
+    }
     const tHud = performance.now();
     hud.update(f, dtWall);
     hud.drawTimeline(f);
@@ -271,7 +284,7 @@ function animate(now) {
   if (cr > CAM_R_MAX) { camera.position.x *= CAM_R_MAX / cr; camera.position.z *= CAM_R_MAX / cr; }
   // hard floor: the camera never dips under the ground, the rim or a low perch's top
   const floor = Math.max(1.5, rimHeight(Math.min(cr, CAM_R_MAX)) + 2)
-    + (frame && camMode === "follow" ? Math.max(0, frame.fly.p[2] - 2) : 0);
+    + (track.p && camMode === "follow" ? Math.max(0, track.p[2] - 2) : 0); // the drawn fly, not the void
   if (camera.position.y < floor) camera.position.y = floor;
   for (let k = 0; k < 40 && camInside(camera.position, 0.8); k++) camera.position.y += 0.5; // out of a prop
   const w = window.innerWidth, h = window.innerHeight;
@@ -286,7 +299,7 @@ function animate(now) {
     renderer.setViewport(r.left, h - r.bottom, r.width, r.height);
     fly.root.visible = false;
     renderer.render(scene, eyeCam);
-    fly.root.visible = true;
+    fly.root.visible = track.shown;
     renderer.setScissorTest(false);
   }
   renderMs = performance.now() - tRender;
