@@ -83,6 +83,7 @@ export class HUD {
     if (fr.fly.mode === "caught") {
       const ev = [...fr.events].reverse().find((e) => e[1].startsWith("caught"));
       const by = ev ? ev[1].replace("caught by the ", "") : "predator";
+      if (sil.includes("GF")) return ["caught", `Caught by the ${by} \u2014 the Giant Fiber is SILENCED: no escape command reached the jump legs`];
       return ["caught", `Caught by the ${by} \u2014 it struck before the Giant Fiber reached its 4 mV trigger`];
     }
     if (sinceGf >= 0 && sinceGf < 400) {

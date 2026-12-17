@@ -28,6 +28,16 @@
 
   <canvas id="view"></canvas>
   <div id="fx-bt"></div><div id="fx-pulse"></div>
+  <!-- Gate 4: fly-eye POV retinal cue (CSS only: soft vignette + faint ommatidia lattice) -->
+  <div id="pov-eye"></div>
+  <div id="pov-theta"></div>
+
+  <!-- Gate 4 Showcase: context for a silent clip, and the latest GF launch with its real spike times -->
+  <div id="header">
+    <div class="h1"><i>Drosophila</i> MaleCNS connectome &middot; <span id="h-n">1,099</span>-neuron escape circuit &middot; unscripted GF escapes</div>
+    <div class="h2">Predators and walking are scripted; escape jumps fire only when the simulated Giant Fiber spikes</div>
+  </div>
+  <div id="cascade"></div>
 
   <div id="status" class="panel">
     <div class="title">Virtual <i>Drosophila</i> &middot; MaleCNS escape circuit</div>
@@ -66,7 +76,7 @@
       Live connectome activity <span class="dim">(1,099 neurons; flash = spike)</span></div>
     <canvas id="raster" width="640" height="200"></canvas>
 
-    <button id="b-details" class="linkbtn">Show details</button>
+    <button id="b-details" class="linkbtn tune">Show details</button>
     <div id="details" style="display:none">
       <div class="label" title="Angular size of the spider on the fly's eye. It is 0 when the spider is behind cover or in the fly's rear blind spot.">
         Threat size on the eye &theta; <span class="dim">(deg)</span></div>
@@ -88,24 +98,26 @@
       <button id="b-gfnext" class="icon" title="Jump to the next Giant Fiber spike">GF<svg><use href="#i-nextmark"/></svg></button>
       <button id="b-live" class="live" title="Back to the live world">LIVE</button>
       <button id="b-resume" class="resume" title="Restore the world and brain at this moment and continue live from here (change a brain switch or an attack speed first to test a counterfactual)" style="display:none">Resume from here</button>
-      <span class="sep"></span>
-      <span class="dim">speed</span>
-      <button class="spd" data-v="0.02">0.02&times;</button>
-      <button class="spd" data-v="0.1">0.1&times;</button>
-      <button class="spd" data-v="1">1&times;</button>
-      <button class="spd" data-v="5">5&times;</button>
-      <label class="chk" title="Slow the world to 0.05x for 45 ms whenever the Giant Fiber fires"><input type="checkbox" id="c-bullet" checked> auto bullet-time</label>
-      <span class="sep"></span>
-      <button id="b-attack" class="attack icon" title="Make the spider strike now (A)"><svg><use href="#i-target"/></svg>Spider attack</button>
-      <label class="sl" title="Lunge speed as r/v (radius of the spider's silhouette, legs raised, / speed): smaller is faster">lunge r/v <input type="range" id="s-rv" min="8" max="80" step="1" value="12"><span id="v-rv"></span></label>
-      <button id="b-swoop" class="attack icon" title="Make the bird dive now (S)"><svg><use href="#i-dive"/></svg>Air swoop</button>
-      <label class="sl" title="Dive speed as r/v (radius of the bird's silhouette, wings spread, / speed): smaller is faster">dive r/v <input type="range" id="s-dive" min="8" max="100" step="1" value="12"><span id="v-dive"></span></label>
+      <button id="b-show" title="Clean HUD for recording: hide the tuning controls (H)">Clean HUD</button>
+      <span class="sep tune"></span>
+      <span class="dim tune">speed</span>
+      <button class="spd tune" data-v="0.02">0.02&times;</button>
+      <button class="spd tune" data-v="0.1">0.1&times;</button>
+      <button class="spd tune" data-v="1">1&times;</button>
+      <button class="spd tune" data-v="5">5&times;</button>
+      <label class="chk tune" title="Slow the world to 0.05x for 45 ms whenever the Giant Fiber fires"><input type="checkbox" id="c-bullet" checked> auto bullet-time</label>
+      <span class="sep tune"></span>
+      <button id="b-attack" class="attack icon tune" title="Make the spider strike now (A)"><svg><use href="#i-target"/></svg>Spider attack</button>
+      <label class="sl tune" title="Lunge speed as r/v (radius of the spider's silhouette, legs raised, / speed): smaller is faster">lunge r/v <input type="range" id="s-rv" min="8" max="80" step="1" value="12"><span id="v-rv"></span></label>
+      <button id="b-swoop" class="attack icon tune" title="Make the bird dive now (S)"><svg><use href="#i-dive"/></svg>Air swoop</button>
+      <label class="sl tune" title="Dive speed as r/v (radius of the bird's silhouette, wings spread, / speed): smaller is faster">dive r/v <input type="range" id="s-dive" min="8" max="100" step="1" value="12"><span id="v-dive"></span></label>
     </div>
     <canvas id="timeline" width="1600" height="44" title="Last 20 s. Red marks: Giant Fiber spikes. Click or drag to scrub."></canvas>
-    <div class="row">
+    <div class="row tune">
       <span class="dim">camera</span>
-      <button class="cam" data-v="follow">Follow fly</button>
-      <button class="cam" data-v="overview">Overview</button>
+      <button class="cam" data-v="follow" title="Follow the fly (1)">Follow fly</button>
+      <button class="cam" data-v="overview" title="The whole clearing (2)">Overview</button>
+      <button class="cam" data-v="pov" title="See through the fly's eyes (3)">Fly-eye POV</button>
       <label class="chk"><input type="checkbox" id="c-pip" checked> fly-eye view</label>
       <span class="sep"></span>
       <label class="sl">time of day <input type="range" id="s-tod" min="0" max="1" step="0.001"><span id="v-tod"></span></label>

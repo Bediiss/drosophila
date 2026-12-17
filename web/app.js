@@ -6,8 +6,9 @@ import { W, buildWorld, buildSky, setTimeOfDay, makeFly, poseFly, makeSpider, po
 import { HUD } from "./hud.js";
 import { makeTextures } from "./textures.js";
 import { Perf } from "./perf.js";
-import { Interp } from "./interp.js";
+import { Interp, wrapPi } from "./interp.js";
 import { FlyTrack } from "./view.js";
+import { Cascade } from "./cascade.js";
 
 const canvas = document.getElementById("view");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -30,8 +31,15 @@ controls.maxDistance = 340; // zoomed out, the whole clearing and its rim; no fu
 const CAM_R_MAX = 260, TARGET_R_MAX = 115; // the orbit stays over the open clearing and its rim
 controls.maxPolarAngle = THREE.MathUtils.degToRad(84); // never look up from below the ground
 const eyeCam = new THREE.PerspectiveCamera(110, 300 / 190, 0.05, 2000);
+// Gate 4 fly-eye POV: the main view from the fly's head. A fly sees almost all the way round
+// (the sim's rear blind spot is +-150 deg); one perspective image can show only part of that,
+// so it shows the central 140 deg horizontally, and the head is stabilised against body pitch
+// and roll (real flies do this), keeping 30% of them so flight still reads as flight.
+const POV_HFOV = 140, POV_STAB = 0.3;
+const povCam = new THREE.PerspectiveCamera(110, 16 / 9, 0.05, 2000);
 const track = new FlyTrack(); // what the cameras follow (Gate 4: no respawn in the void)
-const eyePose = { p: null, yaw: 0 }; // last drawn head pose (held while carried off)
+const cascade = new Cascade();
+const pov = { p: null, yaw: 0, pitch: 0, roll: 0 }; // last drawn head pose (held while carried off)
 
 const env = buildSky(scene);
 env.scene = scene;
@@ -51,6 +59,9 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  povCam.aspect = w / h;
+  povCam.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(POV_HFOV / 2)) / povCam.aspect));
+  povCam.updateProjectionMatrix();
 }
 window.addEventListener("resize", resize);
 resize();
@@ -72,6 +83,7 @@ ws.onmessage = (ev) => {
     console.log(`[gate3] procedural textures built in ${tex.ms.toFixed(1)} ms`, JSON.stringify(tex.parts));
     world = buildWorld(scene, m.arena, tex);
     hud = new HUD(m);
+    $("h-n").textContent = m.neurons.groups.length.toLocaleString("en-US");
     fly = makeFly(tex); spider = makeSpider(tex); bird = makeBird();
     scene.add(fly.root, spider.root, bird.root, bird.shadow, fly.contact, spider.contact);
     warmShaders();
@@ -107,6 +119,12 @@ $("s-tod").oninput = (e) => send({ cmd: "tod", value: +e.target.value });
 $("s-clock").onchange = (e) => send({ cmd: "clock_rate", value: +e.target.value });
 for (const b of document.querySelectorAll(".spd")) b.onclick = () => send({ cmd: "speed", value: +b.dataset.v });
 for (const b of document.querySelectorAll(".cam")) b.onclick = () => setCam(b.dataset.v);
+$("b-show").onclick = () => setShowcase(!document.body.classList.contains("showcase"));
+function setShowcase(on) {
+  document.body.classList.toggle("showcase", on);
+  $("b-show").classList.toggle("on", on);
+  $("b-show").textContent = on ? "Full HUD" : "Clean HUD";
+}
 let scrubbing = false;
 $("timeline").addEventListener("pointerdown", (e) => { scrubbing = true; if (frame) send({ cmd: "seek", t: hud.timeAt(e, frame) }); });
 window.addEventListener("pointermove", (e) => { if (scrubbing && frame) send({ cmd: "seek", t: hud.timeAt(e, frame) }); });
@@ -117,11 +135,17 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "a") send({ cmd: "attack" });
   if (e.key === "s") send({ cmd: "swoop" });
   if (e.key === "l") send({ cmd: "live" });
+  if (e.key === "1") setCam("follow");
+  if (e.key === "2") setCam("overview");
+  if (e.key === "3") setCam("pov");
+  if (e.key === "h") setShowcase(!document.body.classList.contains("showcase"));
   if (e.key === "ArrowLeft") send({ cmd: "back", ms: e.shiftKey ? 100 : 2000 });
 });
 
 function setCam(m) {
   camMode = m;
+  controls.enabled = m !== "pov";
+  document.body.classList.toggle("pov", m === "pov");
   if (m === "overview") {
     controls.target.set(0, 0, 0);
     camera.position.set(0, 210, 230);
@@ -129,7 +153,7 @@ function setCam(m) {
     snapFollow();
   }
 }
-// the follow camera straight to its place by the fly (first frame, respawn)
+// the follow camera straight to its place by the fly (first frame, respawn, back from POV)
 function snapFollow() {
   const p = W(...track.p);
   controls.target.copy(p);
@@ -217,8 +241,9 @@ function animate(now) {
     if (f.fly.wing > 0.5) fly.root.position.y += 0.18 * Math.sin(now * 0.025); // hover bob
     poseFly(fly, f.fly, f.t);
     const snap = track.update(f); // false while the fly is carried off (not drawn)
-    fly.root.visible = track.shown;
-    fly.contact.visible = track.shown;
+    const flyDrawn = track.shown && camMode !== "pov"; // POV: nothing of the fly in front of its own eye
+    fly.root.visible = flyDrawn;
+    fly.contact.visible = flyDrawn;
     spider.root.position.copy(sp);
     spider.root.rotation.set(0, f.spider.yaw, 0);
     poseSpider(spider, f.spider);
@@ -226,7 +251,7 @@ function animate(now) {
     bird.root.position.copy(bp);
     bird.root.rotation.set(0, f.bird.yaw, 0);
     bird.shadow.position.set(bp.x, 0.08, bp.z);
-    const near = camMode === "follow" && track.p; // shadows centred on the drawn fly, never the void
+    const near = camMode !== "overview" && track.p; // shadows centred on the drawn fly, never the void
     const light = setTimeOfDay(env, world, f.tod, near ? W(...track.p) : new THREE.Vector3(), near ? 110 : 170);
     renderer.toneMappingExposure = light.exposure;
     // contact shadows under the walkers, fading as they leave the ground
@@ -260,12 +285,19 @@ function animate(now) {
     }
     fx.update(f, now);
     // fly-eye camera (held on the last drawn pose while the fly is carried off)
-    if (track.shown) Object.assign(eyePose, { p: f.fly.p, yaw: f.fly.yaw });
-    const q = eyePose.p, cy = Math.cos(eyePose.yaw), sy = Math.sin(eyePose.yaw);
+    if (track.shown) Object.assign(pov, { p: f.fly.p, yaw: f.fly.yaw, pitch: f.fly.pitch || 0, roll: f.fly.roll || 0 });
+    const q = pov.p, cy = Math.cos(pov.yaw), sy = Math.sin(pov.yaw);
     if (q) {
       eyeCam.position.copy(W(q[0] + 0.83 * cy, q[1] + 0.83 * sy, q[2] + 1.1));
       eyeCam.lookAt(W(q[0] + 10 * cy, q[1] + 10 * sy, q[2] + 1.6));
     }
+    if (camMode === "pov" && q) {
+      // three.js cameras look down -Z: yaw - 90 deg points it along the fly's heading (see W)
+      povCam.position.copy(eyeCam.position);
+      povCam.rotation.set(0.05 - POV_STAB * pov.pitch, pov.yaw - Math.PI / 2, POV_STAB * pov.roll, "YXZ");
+      povTheta(f);
+    }
+    cascadeBadge(f, now);
     const tHud = performance.now();
     hud.update(f, dtWall);
     hud.drawTimeline(f);
@@ -291,8 +323,8 @@ function animate(now) {
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, w, h);
   const tRender = performance.now();
-  renderer.render(scene, camera);
-  if (pip && frame) {
+  renderer.render(scene, camMode === "pov" && pov.p ? povCam : camera);
+  if (pip && frame && camMode !== "pov") { // POV: the main view already is the fly's eye
     const r = $("pip").getBoundingClientRect();
     renderer.setScissorTest(true);
     renderer.setScissor(r.left, h - r.bottom, r.width, r.height);
@@ -305,6 +337,37 @@ function animate(now) {
   renderMs = performance.now() - tRender;
   perf.frameEnd(frameMs, renderMs, hudMs, shown);
 }
+// ---- Gate 4: POV theta readout and the firing-cascade badge ------------------------------------
+let lastPovTxt = "", lastBadge = "";
+function povTheta(f) {
+  const bird = f.threat === "bird", seen = f.view === "visible" && f.theta > 0.5;
+  const who = bird ? (f.bird.mode === "dive" ? "Diving bird" : "Bird") : "Spider";
+  // bearing of the threat from the fly's heading (deg, + = left): the eye sees +-150 deg, this
+  // view only +-70, so the readout names a threat outside it
+  const tp = bird ? f.bird.p : f.spider.p;
+  const az = THREE.MathUtils.radToDeg(wrapPi(Math.atan2(tp[1] - pov.p[1], tp[0] - pov.p[0]) - pov.yaw));
+  const off = seen && Math.abs(az) > POV_HFOV / 2 ? (az > 0 ? "left" : "right") : "";
+  const txt = seen
+    ? `<b>${who}</b> on the eye &theta; <b class="mono">${f.theta.toFixed(1)}&deg;</b>`
+      + (off ? ` <span class="off">${Math.abs(az).toFixed(0)}&deg; to the ${off}, outside this view</span>` : "")
+      + ` <span class="dim">&middot; LC4 ${f.lc4.toFixed(0)} Hz &middot; LPLC2 ${f.lplc2.toFixed(0)} Hz</span>`
+    : "";
+  if (txt !== lastPovTxt) {
+    $("pov-theta").innerHTML = txt;
+    $("pov-theta").classList.toggle("on", !!txt);
+    lastPovTxt = txt;
+  }
+}
+function cascadeBadge(f, now) {
+  cascade.update(f, now);
+  const b = cascade.badge(now, hud.thr);
+  const key = b ? b.cls + b.html : "";
+  if (key === lastBadge) return;
+  const el = $("cascade");
+  if (b) { el.innerHTML = b.html; el.className = `on ${b.cls}`; } else el.className = "";
+  lastBadge = key;
+}
+
 // Compile every shader program now, not when an object first shows up: a first draw of the bird
 // (hidden while away) cost a 138 ms render and a multi-second stall in Chrome (Gate 1, fix F).
 // compile() skips invisible objects, so show everything, draw one frame (which also builds the
