@@ -17,7 +17,9 @@ export class Cascade {
 
   update(f, now) {
     if (f.mode !== "live") return;
-    if (f.t < this.seen) { this.seen = f.t; this.keys.clear(); this.cur = null; } // time went back (resume)
+    // time went back (resume). Compare with the last frame, not the newest event: the drawn frame's
+    // time is blended and can lag the event log by a few ms, which must not drop a launch
+    if (f.t < this.t) { this.seen = f.t; this.keys.clear(); this.cur = null; }
     this.t = f.t;
     const silenced = (f.silenced || []).includes("GF");
     for (const [t, e] of f.events) {

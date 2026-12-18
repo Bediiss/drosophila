@@ -129,8 +129,11 @@ let scrubbing = false;
 $("timeline").addEventListener("pointerdown", (e) => { scrubbing = true; if (frame) send({ cmd: "seek", t: hud.timeAt(e, frame) }); });
 window.addEventListener("pointermove", (e) => { if (scrubbing && frame) send({ cmd: "seek", t: hud.timeAt(e, frame) }); });
 window.addEventListener("pointerup", () => { scrubbing = false; });
+// a clicked checkbox gives the keyboard back, or the next Space would flip it instead of pausing
+document.addEventListener("change", (e) => { if (e.target.type === "checkbox") e.target.blur(); });
 window.addEventListener("keydown", (e) => {
-  if (e.target.tagName === "INPUT") return;
+  const el = e.target; // a focused control keeps only its own keys; the shortcuts still work
+  if ((el.type === "range" && e.key.startsWith("Arrow")) || (el.type === "checkbox" && e.code === "Space")) return;
   if (e.code === "Space") { send({ cmd: "toggle" }); e.preventDefault(); }
   if (e.key === "a") send({ cmd: "attack" });
   if (e.key === "s") send({ cmd: "swoop" });

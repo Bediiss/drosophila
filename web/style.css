@@ -157,3 +157,20 @@ body.pov #pip { display: none !important; }
 body.showcase #status, body.showcase .tune, body.showcase #details { display: none !important; }
 body.showcase #dvr { right: 342px; }
 body.showcase #brain { max-height: calc(100% - 120px); }
+
+/* ---- Pre-launch: no panel covers another, from 1920x1080 down to 960x540 ---- */
+#dvr, body.showcase #dvr { right: 366px; } /* clear of the brain panel, which can use the full height */
+#brain, body.showcase #brain { max-height: calc(100% - 48px); }
+body:not(.showcase) .pipframe { bottom: 134px; }
+@media (max-width: 1500px) { body:not(.showcase) .pipframe { bottom: 174px; } }
+@media (max-width: 1150px) {
+  #brain { width: 316px; font-size: 12px; zoom: 0.78; } /* the full panel, scaled, instead of a cut-off one */
+  #dvr, body.showcase #dvr { right: 288px; }
+  #header, #cascade, #pov-theta { left: calc(50% - 138px); } /* centred in the space left of the brain panel */
+  #header { max-width: calc(100% - 320px); }
+  body:not(.showcase) #header { display: none; } /* the status panel has the title */
+  body:not(.showcase) #cascade, body:not(.showcase) #pov-theta { left: calc(50% + 3px); width: max-content;
+    max-width: calc(100% - 610px); box-sizing: border-box; white-space: normal; text-align: center; }
+  body:not(.showcase) #cascade { top: 12px; }
+}
+@media (max-width: 1150px) and (max-height: 640px) { body:not(.showcase) .pipframe { display: none; } }

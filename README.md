@@ -10,6 +10,35 @@ looming threat (3D sphere) → LC4 / LPLC2 encoder → connectome LIF network (1
    → what it sees changes (closed loop, every 0.1 ms)
 ```
 
+It also runs as a live 3D sandbox in the browser. A spider and a bird hunt the fly, and nothing
+scripts its escapes: it jumps only when the simulated Giant Fiber spikes. You can rewind, silence
+the Giant Fiber and replay the same strike to see the fly get caught.
+
+## Quick start: the 3D sandbox
+
+Requires [uv](https://docs.astral.sh/uv/) (it installs Python 3.12 for you) and internet access in
+the browser. The connectome data isn't in this repository, so set it up once: a free neuPrint
+account (log in at https://neuprint.janelia.org and copy the API token from your account page) and
+a 1.9 GB download.
+
+```bash
+git clone https://github.com/Bediiss/drosophila.git
+cd drosophila
+export NEUPRINT_APPLICATION_CREDENTIALS="<your token>"
+# PowerShell: $env:NEUPRINT_APPLICATION_CREDENTIALS = "<your token>"
+
+# once, in this order
+uv run python scripts/extract_subgraph.py          # the 1,099-neuron circuit, from neuPrint (~1 min)
+uv run python scripts/download_data.py             # bulk files (~1.9 GB)
+uv run python scripts/indegree_table.py            # synapse totals used to scale the weights
+
+uv run --group world python -m drosophila.world    # opens http://127.0.0.1:8765
+```
+
+Keys: `A` spider attack, `S` bird swoop, `1` follow the fly, `2` overview, `3` fly-eye POV, `H` clean
+HUD, `Space` pause, `Left` back 2 s (`Shift+Left` 100 ms), `L` live. More in
+[the sandbox section](#sandbox-play-with-the-real-brain-in-3d-side-project-on-top-of-v100).
+
 **Status:** milestones M0–M4 complete, plus 3D environment phases 1 and 2. The brain model is
 frozen; see `docs/STATUS.md` for the full record.
 
@@ -73,9 +102,9 @@ frozen; see `docs/STATUS.md` for the full record.
 
 A browser sandbox where the frozen 1,099-neuron escape circuit lives in a miniature forest clearing.
 The fly explores by day and hides under mushrooms and leaves at night. A spider patrols, stalks and
-lunges. The fly's **escape reflex is the real connectome**:
+lunges, and a bird dives from above. The fly's **escape reflex is the real connectome**:
 
-- it sees the spider's live angular size from its own head, with a rear blind spot of ±150° and
+- it sees the predator's live angular size from its own head, with a rear blind spot of ±150° and
   no view through cover;
 - that drives the causal LC4/LPLC2 encoder;
 - the GF → TTMn / DLMn spikes launch the calibrated jump (418 mm/s, 65°) and the wing force.
@@ -83,14 +112,17 @@ lunges. The fly's **escape reflex is the real connectome**:
 Everything else is a scripted game controller, labelled in the HUD.
 
 ```bash
-uv run --group world python -m drosophila.world      # opens http://127.0.0.1:8765
+uv run --group world python -m drosophila.world      # opens http://127.0.0.1:8765 (needs the Quick start data step)
 ```
 
 - **Brain X-ray HUD:** live GF voltage against the 4 mV threshold, θ, the circuit, and all
   1,099 neurons.
 - **DVR:** pause, 0.02× to 5×, auto bullet-time on GF spikes, rewind and scrub the last 20 s, and
   jump to GF spikes.
-- **Spider:** an on-demand attack button and a lunge-speed slider.
+- **Counterfactuals:** silence the GF, LC4 or LPLC2 live, or rewind, silence one and press *Resume
+  from here* to rerun the same moment without it.
+- **Predators:** on-demand spider attack and bird swoop, with speed sliders.
+- **Showcase (`H`):** a clean HUD for recording, with a badge showing each launch's real spike delays.
 - **Brain kernel:** numba (`src/drosophila/world/brain_rt.py`), checked against the frozen torch
   simulator by `scripts/world_brain_check.py`. Spikes are identical under deterministic drive,
   P(GF) agrees statistically, and it runs at 18× real time.
@@ -114,6 +146,7 @@ it.
 uv run python scripts/check_neuprint.py            # verify access, fetch DNp01
 uv run python scripts/download_data.py             # bulk files (pinned, MD5-verified), ~1.9 GB
 uv run python scripts/extract_subgraph.py          # signed escape subgraph -> data/processed/
+uv run python scripts/indegree_table.py            # in-degree table (after the two steps above)
 ```
 
 ## Reproducing the results
