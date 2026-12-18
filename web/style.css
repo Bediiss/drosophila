@@ -116,3 +116,44 @@ button.attack { background: rgba(107, 44, 32, 0.75); border-color: rgba(194, 90,
   #dvr { right: 274px; }
   #status { width: 240px; }
 }
+
+/* ---- Gate 4: Showcase header, firing-cascade badge, fly-eye POV, clean HUD ---- */
+#header { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); text-align: center;
+  pointer-events: none; max-width: calc(100% - 640px); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75); }
+#header .h1 { font-size: 13px; font-weight: 600; letter-spacing: 0.02em; color: #eef4f0; white-space: nowrap; }
+#header .h2 { font-size: 11px; color: #c2d0c8; margin-top: 1px; }
+#cascade { position: fixed; top: 52px; left: 50%; transform: translateX(-50%); pointer-events: none;
+  padding: 6px 14px; border-radius: 9px; font-size: 12.5px; white-space: nowrap; opacity: 0;
+  transition: opacity 220ms ease; background: rgba(9, 14, 13, 0.62); backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.08); }
+#cascade.on { opacity: 1; }
+#cascade.fire { border-color: rgba(255, 107, 94, 0.7); box-shadow: 0 0 18px rgba(255, 77, 61, 0.25); }
+#cascade.silenced { border-color: rgba(200, 200, 200, 0.6); color: #e6e6e6; }
+#cascade b { color: #ffd6cf; font-weight: 600; }
+#cascade.silenced b { color: #f2f2f2; letter-spacing: 0.03em; }
+#cascade .ms { color: #ffb08a; font-variant-numeric: tabular-nums; }
+#cascade .pending { opacity: 0.4; }
+@media (max-width: 1150px) { #header { max-width: calc(100% - 520px); } #header .h1 { white-space: normal; } }
+
+/* fly-eye POV: soft peripheral vignette and a faint hexagonal ommatidia lattice at the edges */
+#pov-eye { position: fixed; inset: 0; pointer-events: none; display: none;
+  background:
+    radial-gradient(ellipse 75% 80% at 50% 50%, transparent 58%, rgba(3, 6, 5, 0.6) 100%),
+    radial-gradient(circle, rgba(0, 0, 0, 0.30) 0 1.1px, transparent 1.8px) 0 0 / 7px 12.12px,
+    radial-gradient(circle, rgba(0, 0, 0, 0.30) 0 1.1px, transparent 1.8px) 3.5px 6.06px / 7px 12.12px;
+  -webkit-mask-image: radial-gradient(ellipse 62% 66% at 50% 50%, transparent 45%, #000 95%);
+  mask-image: radial-gradient(ellipse 62% 66% at 50% 50%, transparent 45%, #000 95%); }
+#pov-theta { position: fixed; left: 50%; top: 92px; transform: translateX(-50%); pointer-events: none;
+  display: none; padding: 4px 12px; border-radius: 8px; font-size: 12.5px; white-space: nowrap;
+  background: rgba(9, 14, 13, 0.5); border: 1px solid rgba(255, 210, 122, 0.35); color: #ffe2a8; }
+#pov-theta b { color: #ffd27a; }
+#pov-theta .off { color: #ffbe50; }
+body.pov #pov-eye { display: block; }
+body.pov #pov-theta.on { display: block; }
+body.pov #pip { display: none !important; }
+
+/* Showcase / clean HUD (H): keep the viewport, header, brain trace + circuit + switches, the
+   cascade and the DVR timeline with its transport and Resume; hide tuning and secondary panels */
+body.showcase #status, body.showcase .tune, body.showcase #details { display: none !important; }
+body.showcase #dvr { right: 342px; }
+body.showcase #brain { max-height: calc(100% - 120px); }
