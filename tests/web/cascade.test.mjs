@@ -56,4 +56,10 @@ c.update(fr(3000, [[2900, "GF spike"]]), 2); // resumed at 3000: the old badge g
 assert.equal(c.cur, null);
 c.update(fr(3020, [[3010, "GF spike"]]), 3);
 assert.equal(c.cur.gf, 3010);
+
+// the drawn time lags the event log by a few ms (frame blending): the launch is still shown
+c = new Cascade();
+const log = [[95.0, "GF spike"], [95.1, "TTMn -> jump"], [97.4, "DLMn -> wings"]];
+for (let t = 90; t < 110; t += 0.8) c.update(fr(t - 3, log.filter(([te]) => te <= t)), 0);
+assert.match(c.badge(1, 4).html, /jump <span class="ms">\(\+0\.1 ms\).*wings <span class="ms">\(\+2\.4 ms\)/);
 console.log("cascade tests passed");
