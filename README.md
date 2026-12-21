@@ -48,6 +48,10 @@ frozen; see `docs/STATUS.md` for the full record.
 
 ![3D sandbox: a spider lunges, the Giant Fiber fires and the fly launches, with the Brain X-ray HUD and fly-eye inset](docs/assets/sandbox_hero.png)
 
+https://github.com/user-attachments/assets/8758bc96-ba62-48ed-9827-0a50278da643
+
+
+
 *Interactive 3D sandbox: a spider lunges, the live Giant Fiber cascade fires (LC4 / LPLC2 → GF → TTMn → DLMn) and the fly jumps.*\
 *Watch through the Fly-Eye POV, rewind deterministically, silence a single neuron and replay the same strike.*
 
