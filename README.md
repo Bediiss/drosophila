@@ -46,7 +46,10 @@ frozen; see `docs/STATUS.md` for the full record.
 - Every non-obvious design choice has an ADR in `docs/decisions/` (0001–0014).
 - Published targets are in `docs/validation_targets.md`.
 
-![3D phase 2: the fly jumps off a 12 mm perch as a sphere approaches (3/4 view and top-down)](docs/figures/3d/p2_perch_coupled_escape_frame.png)
+![3D sandbox: a spider lunges, the Giant Fiber fires and the fly launches, with the Brain X-ray HUD and fly-eye inset](docs/assets/sandbox_hero.png)
+
+*Interactive 3D sandbox: a spider lunges, the live Giant Fiber cascade fires (LC4 / LPLC2 → GF → TTMn → DLMn) and the fly jumps.*\
+*Watch through the Fly-Eye POV, rewind deterministically, silence a single neuron and replay the same strike.*
 
 ## Pipeline
 
@@ -110,6 +113,10 @@ lunges, and a bird dives from above. The fly's **escape reflex is the real conne
 - the GF → TTMn / DLMn spikes launch the calibrated jump (418 mm/s, 65°) and the wing force.
 
 Everything else is a scripted game controller, labelled in the HUD.
+
+![Night clearing: the spider stalks past while the fly hides under a mushroom cap](docs/assets/sandbox_night.png)
+
+*Night clearing: the spider closes in while the fly hides under a mushroom cap, so nothing reaches its eyes and the Giant Fiber stays quiet.*
 
 ```bash
 uv run --group world python -m drosophila.world      # opens http://127.0.0.1:8765 (needs the Quick start data step)
